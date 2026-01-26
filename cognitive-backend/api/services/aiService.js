@@ -1,0 +1,526 @@
+/**
+ * aiService.js
+ * 
+ * Centralized AI Service for Prompt Building and AI Model Calls
+ * 
+ * FEATURES:
+ * - Template-based prompt system with variable replacement
+ * - Support for multiple AI providers (OpenAI, Claude, etc.)
+ * - Automatic validation of required variables
+ * - Type checking and default values
+ * - Caching for performance
+ * - Token estimation
+ * - Error handling with retries
+ * 
+ * USAGE:
+ * const prompt = await aiService.buildPrompt('assessment_generation', {...});
+ * const result = await aiService.callAI(prompt, { model: 'gpt-4' });
+ * 
+ * OR use convenience methods:
+ * const problems = await aiService.generateAssessmentProblem({...});
+ */
+
+const axios = require('axios');
+const path = require('path');
+const fs = require('fs');
+
+// Simple in-memory cache
+const promptCache = new Map();
+const CACHE_TTL = 1000 * 60 * 60; // 1 hour
+
+module.exports = {
+
+  // ========================================================================
+  // CORE METHODS
+  // ========================================================================
+
+  /**
+   * Build a prompt from a template with variable replacement
+   * 
+   * @param {String} templateName - Name of the prompt template
+   * @param {Object} variables - Variables to inject into template
+   * @returns {Promise<String>} - Built prompt string
+   * 
+   * @example
+   * const prompt = await aiService.buildPrompt('assessment_generation', {
+   *   domain: 'JavaScript',
+   *   questionCount: 5,
+   *   experienceLevel: 'intermediate'
+   * });
+   */
+  buildPrompt: async function(templateName, variables = {}) {
+    try {
+      // Load template
+      const template = await this._loadTemplate(templateName);
+      
+      // Validate variables
+      this.validatePromptVariables(template, variables);
+      
+      // Apply defaults
+      const mergedVars = this._applyDefaults(template, variables);
+      
+      // Replace variables in template
+      const prompt = this._replaceVariables(template.template, mergedVars);
+      
+      return prompt;
+      
+    } catch (error) {
+      sails.log.error('Error building prompt:', error);
+      throw new Error(`Failed to build prompt '${templateName}': ${error.message}`);
+    }
+  },
+
+  /**
+   * Call AI with a prompt
+   * 
+   * @param {String} prompt - The prompt string
+   * @param {Object} options - AI call options
+   * @returns {Promise<Object>} - AI response
+   * 
+   * @example
+   * const response = await aiService.callAI(prompt, {
+   *   model: 'gpt-4',
+   *   temperature: 0.7,
+   *   maxTokens: 2000
+   * });
+   */
+  callAI: async function(prompt, options = {}) {
+    const provider = options.provider || 'openai';
+    
+    try {
+      // Use aiProvider abstraction
+      const response = await aiProvider.call(provider, prompt, options);
+      
+      // Log usage for analytics
+      await this._logUsage(prompt, response, options);
+      
+      return response;
+      
+    } catch (error) {
+      sails.log.error('AI call failed:', error);
+      
+      // Retry logic
+      if (options.retry !== false && (!options.retryCount || options.retryCount < 3)) {
+        sails.log.info('Retrying AI call...');
+        await this._delay(1000 * (options.retryCount || 1));
+        return this.callAI(prompt, { ...options, retryCount: (options.retryCount || 0) + 1 });
+      }
+      
+      throw error;
+    }
+  },
+
+  // ========================================================================
+  // USE CASE SPECIFIC METHODS
+  // ========================================================================
+
+  /**
+   * Generate assessment problems
+   * 
+   * @param {Object} context - Assessment context
+   * @returns {Promise<Array>} - Generated problems
+   * 
+   * @example
+   * const problems = await aiService.generateAssessmentProblem({
+   *   domain: 'JavaScript',
+   *   experienceLevel: 'intermediate',
+   *   targetRole: 'Frontend Developer',
+   *   questionCount: 5,
+   *   skills: ['closures', 'async/await']
+   * });
+   */
+  generateAssessmentProblem: async function(context) {
+    try {
+      // Build prompt
+      const prompt = await this.buildPrompt('assessment_generation', context);
+      
+      // Call AI
+      const response = await this.callAI(prompt, {
+        model: context.model || 'gpt-4',
+        temperature: 0.7,
+        maxTokens: 3000,
+        responseFormat: 'json'
+      });
+      
+      // Parse response
+      const problems = this._parseProblemsResponse(response);
+      
+      return problems;
+      
+    } catch (error) {
+      sails.log.error('Error generating assessment problems:', error);
+      throw error;
+    }
+  },
+
+  /**
+   * Evaluate a solution
+   * 
+   * @param {Object} solution - User's solution
+   * @param {Object} problem - Problem statement
+   * @returns {Promise<Object>} - Evaluation result
+   */
+  evaluateSolution: async function(solution, problem) {
+    try {
+      const prompt = await this.buildPrompt('solution_evaluation', {
+        problemStatement: problem.problemStatement,
+        problemType: problem.problemType,
+        expectedSkills: problem.expectedSkills,
+        userSolution: solution.solutionText,
+        experienceLevel: solution.user?.experienceLevel || 'intermediate'
+      });
+      
+      const response = await this.callAI(prompt, {
+        model: 'gpt-4',
+        temperature: 0.3, // Lower temperature for consistency
+        maxTokens: 2000,
+        responseFormat: 'json'
+      });
+      
+      return this._parseEvaluationResponse(response);
+      
+    } catch (error) {
+      sails.log.error('Error evaluating solution:', error);
+      throw error;
+    }
+  },
+
+  /**
+   * Generate feedback for assessment result
+   * 
+   * @param {Object} assessmentResult - Assessment results
+   * @returns {Promise<Object>} - Generated feedback
+   */
+  generateFeedback: async function(assessmentResult) {
+    try {
+      const prompt = await this.buildPrompt('feedback_generation', {
+        score: assessmentResult.score,
+        correctAnswers: assessmentResult.correctAnswers,
+        totalQuestions: assessmentResult.totalQuestions,
+        weakAreas: assessmentResult.weakAreas || [],
+        strongAreas: assessmentResult.strongAreas || [],
+        timeSpent: assessmentResult.timeSpent,
+        userLevel: assessmentResult.userLevel
+      });
+      
+      const response = await this.callAI(prompt, {
+        model: 'gpt-4',
+        temperature: 0.8, // Higher for creative feedback
+        maxTokens: 1500
+      });
+      
+      return this._parseFeedbackResponse(response);
+      
+    } catch (error) {
+      sails.log.error('Error generating feedback:', error);
+      throw error;
+    }
+  },
+
+  // ========================================================================
+  // UTILITY METHODS
+  // ========================================================================
+
+  /**
+   * Validate prompt variables against template requirements
+   * 
+   * @param {Object} template - Prompt template object
+   * @param {Object} variables - Variables to validate
+   * @throws {Error} - If validation fails
+   */
+  validatePromptVariables: function(template, variables) {
+    if (!template.variables) return;
+    
+    const errors = [];
+    
+    // Check required variables
+    for (const [varName, varConfig] of Object.entries(template.variables)) {
+      if (varConfig.required && !(varName in variables)) {
+        errors.push(`Missing required variable: ${varName}`);
+      }
+      
+      // Type checking
+      if (varName in variables) {
+        const actualType = Array.isArray(variables[varName]) ? 'array' : typeof variables[varName];
+        const expectedType = varConfig.type;
+        
+        if (expectedType && actualType !== expectedType) {
+          errors.push(`Variable '${varName}' should be ${expectedType}, got ${actualType}`);
+        }
+        
+        // Enum validation
+        if (varConfig.enum && !varConfig.enum.includes(variables[varName])) {
+          errors.push(`Variable '${varName}' must be one of: ${varConfig.enum.join(', ')}`);
+        }
+      }
+    }
+    
+    if (errors.length > 0) {
+      throw new Error(`Prompt validation failed:\n${errors.join('\n')}`);
+    }
+  },
+
+  /**
+   * Estimate token count for a prompt
+   * 
+   * @param {String} prompt - Prompt text
+   * @returns {Number} - Estimated token count
+   */
+  getEstimatedTokens: function(prompt) {
+    // Rough estimation: 1 token ≈ 4 characters
+    // More accurate: use tiktoken library
+    return Math.ceil(prompt.length / 4);
+  },
+
+  // ========================================================================
+  // PRIVATE METHODS
+  // ========================================================================
+
+  /**
+   * Load a prompt template from file
+   * @private
+   */
+  _loadTemplate: async function(templateName) {
+    // Check cache first
+    const cacheKey = `template:${templateName}`;
+    if (promptCache.has(cacheKey)) {
+      const cached = promptCache.get(cacheKey);
+      if (Date.now() - cached.timestamp < CACHE_TTL) {
+        return cached.data;
+      }
+    }
+    
+    // Load from file
+    const templatePath = path.join(sails.config.appPath, 'api', 'prompts', `${templateName}.json`);
+    
+    if (!fs.existsSync(templatePath)) {
+      throw new Error(`Prompt template not found: ${templateName}`);
+    }
+    
+    const templateData = fs.readFileSync(templatePath, 'utf8');
+    const template = JSON.parse(templateData);
+    
+    // Cache it
+    promptCache.set(cacheKey, {
+      data: template,
+      timestamp: Date.now()
+    });
+    
+    return template;
+  },
+
+  /**
+   * Apply default values to variables
+   * @private
+   */
+  _applyDefaults: function(template, variables) {
+    const merged = { ...variables };
+    
+    if (template.variables) {
+      for (const [varName, varConfig] of Object.entries(template.variables)) {
+        if (!(varName in merged) && 'default' in varConfig) {
+          merged[varName] = varConfig.default;
+        }
+      }
+    }
+    
+    return merged;
+  },
+
+  /**
+   * Replace variables in template string
+   * Supports:
+   * - Simple: {variable}
+   * - Nested: {user.profile.name}
+   * - Arrays: {skills.join(', ')}
+   * - Defaults: {context || 'default value'}
+   * 
+   * NOTE: Template can be either:
+   * - String: Direct template string with \n for newlines
+   * - Array: Array of strings (more readable in JSON), joined with \n
+   * 
+   * @private
+   */
+  _replaceVariables: function(template, variables) {
+    // Handle both array and string formats
+    // Array format: ["line 1", "line 2", "line 3"]
+    // String format: "line 1\nline 2\nline 3"
+    let result = Array.isArray(template) ? template.join('\n') : template;
+    
+    // Pattern to match {variable} or {{variable}}
+    const pattern = /\{\{?([^}]+)\}\}?/g;
+    
+    result = result.replace(pattern, (match, expression) => {
+      try {
+        // Trim whitespace
+        expression = expression.trim();
+        
+        // Handle default values: {var || 'default'}
+        if (expression.includes('||')) {
+          const [varPath, defaultValue] = expression.split('||').map(s => s.trim());
+          const value = this._resolveVariable(varPath, variables);
+          if (value !== undefined && value !== null && value !== '') {
+            return this._formatValue(value);
+          }
+          // Return default without quotes
+          return defaultValue.replace(/^['"]|['"]$/g, '');
+        }
+        
+        // Handle method calls: {skills.join(', ')}
+        if (expression.includes('.') && expression.includes('(')) {
+          return this._executeMethod(expression, variables);
+        }
+        
+        // Handle dot notation: {user.profile.name}
+        const value = this._resolveVariable(expression, variables);
+        
+        if (value === undefined || value === null) {
+          sails.log.warn(`Variable '${expression}' not found in prompt`);
+          return match; // Keep original placeholder
+        }
+        
+        return this._formatValue(value);
+        
+      } catch (error) {
+        sails.log.error(`Error replacing variable '${expression}':`, error);
+        return match;
+      }
+    });
+    
+    return result;
+  },
+
+  /**
+   * Resolve variable using dot notation
+   * @private
+   */
+  _resolveVariable: function(path, obj) {
+    return path.split('.').reduce((current, prop) => {
+      return current ? current[prop] : undefined;
+    }, obj);
+  },
+
+  /**
+   * Execute method on variable (e.g., array.join(', '))
+   * @private
+   */
+  _executeMethod: function(expression, variables) {
+    // Parse: skills.join(', ')
+    const match = expression.match(/^([a-zA-Z0-9_.]+)\.([a-zA-Z]+)\((.+)\)$/);
+    
+    if (!match) {
+      throw new Error(`Invalid method expression: ${expression}`);
+    }
+    
+    const [, varPath, methodName, argsStr] = match;
+    const obj = this._resolveVariable(varPath, variables);
+    
+    if (!obj || typeof obj[methodName] !== 'function') {
+      throw new Error(`Method '${methodName}' not found on '${varPath}'`);
+    }
+    
+    // Parse arguments (simple string/number support)
+    const args = argsStr.split(',').map(arg => {
+      arg = arg.trim().replace(/^['"]|['"]$/g, '');
+      return isNaN(arg) ? arg : Number(arg);
+    });
+    
+    return obj[methodName](...args);
+  },
+
+  /**
+   * Format value for insertion
+   * @private
+   */
+  _formatValue: function(value) {
+    if (Array.isArray(value)) {
+      return value.join(', ');
+    }
+    if (typeof value === 'object') {
+      return JSON.stringify(value, null, 2);
+    }
+    return String(value);
+  },
+
+  /**
+   * Parse problems from AI response
+   * @private
+   */
+  _parseProblemsResponse: function(response) {
+    try {
+      // Response is already parsed JSON if responseFormat: 'json'
+      if (typeof response === 'object' && response.problems) {
+        return response.problems;
+      }
+      
+      // Try to parse if string
+      if (typeof response === 'string') {
+        const parsed = JSON.parse(response);
+        return parsed.problems || parsed;
+      }
+      
+      return response;
+      
+    } catch (error) {
+      sails.log.error('Error parsing problems response:', error);
+      throw new Error('Failed to parse AI response');
+    }
+  },
+
+  /**
+   * Parse evaluation response
+   * @private
+   */
+  _parseEvaluationResponse: function(response) {
+    try {
+      if (typeof response === 'string') {
+        return JSON.parse(response);
+      }
+      return response;
+    } catch (error) {
+      sails.log.error('Error parsing evaluation response:', error);
+      throw new Error('Failed to parse evaluation response');
+    }
+  },
+
+  /**
+   * Parse feedback response
+   * @private
+   */
+  _parseFeedbackResponse: function(response) {
+    if (typeof response === 'string') {
+      return { feedback: response };
+    }
+    return response;
+  },
+
+  /**
+   * Log AI usage for analytics
+   * @private
+   */
+  _logUsage: async function(prompt, response, options) {
+    try {
+      const tokens = this.getEstimatedTokens(prompt);
+      
+      sails.log.info('AI Usage:', {
+        model: options.model || 'unknown',
+        tokens: tokens,
+        timestamp: new Date()
+      });
+      
+      // TODO: Store in database for analytics
+      
+    } catch (error) {
+      sails.log.error('Error logging AI usage:', error);
+    }
+  },
+
+  /**
+   * Delay helper for retries
+   * @private
+   */
+  _delay: function(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+  }
+
+};

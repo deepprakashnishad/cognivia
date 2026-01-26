@@ -1,0 +1,658 @@
+{
+  "serviceName": "Progress Narrator (Reporting Service)",
+  "version": "1.0",
+  "designDate": "2026-01-26",
+  "constitutionalBasis": [
+    "00-SYSTEM-CONSTITUTION.md",
+    "01-ARCHITECTURAL-BOUNDARIES.md",
+    "02-STRUCTURAL-CONTRACTS.md",
+    "03-GUARD-LOGIC-CONSTITUTION.md",
+    "04-COGNITIVE-SIGNAL-FRAMEWORK.md",
+    "05-DATA-LIFECYCLE-IMMUTABILITY.md",
+    "06-MATURITY-BASELINES-NORMALIZATION.md",
+    "07-ADAPTIVE-SCENARIO-SELECTION.md",
+    "08-AGGREGATION-REPORTING.md"
+  ],
+
+  "responsibilities": [
+    "Aggregate thinking profile signals from Thinking Profiler (Layer 4 - Aggregated Profile)",
+    "Aggregate response evaluation results from Validity Checker (Layer 3 - Evaluative Interpretation)",
+    "Aggregate scenario progression data from Question Selector logs",
+    "Aggregate technique usage and hint interaction history",
+    "Apply maturity-normalized interpretation context from Phase G outputs",
+    "Identify cross-signal patterns (strengths, growth areas, emerging skills, stable behaviors)",
+    "Generate user-facing narrative reports (mode-aware, interpretive, encouraging)",
+    "Generate educator-facing comprehensive reports (diagnostic, detailed, actionable)",
+    "Generate machine-readable JSON reports (standardized schema, versioned, filterable)",
+    "Apply mode-specific content filtering (prevent hints in Exam, prevent grades in Practice)",
+    "Enforce privacy guards (no cross-user comparisons, maturity band concealment for users)",
+    "Apply student-specific safeguards (positive framing, developmental language, no deficit framing)",
+    "Validate report outputs against guard logic boundaries before delivery",
+    "Version and timestamp all reports with data provenance metadata",
+    "Support report caching and invalidation based on data freshness"
+  ],
+
+  "inputs": [
+    {
+      "name": "thinkingProfileSignals",
+      "source": "Thinking Profiler (Layer 4)",
+      "type": "AggregatedProfile",
+      "required": true,
+      "structure": {
+        "signals": [
+          {
+            "name": "string (e.g., 'Clarification-Seeking Behavior')",
+            "level": "enum: low | medium | high",
+            "trend": "enum: improving | stable | declining",
+            "evidence": "array of strings",
+            "confidence": "enum: low | medium | high",
+            "maturityContext": {
+              "band": "enum: novice | developing | competent | advanced | expert",
+              "interpretation": "enum: below_typical | typical_for_band | above_typical",
+              "note": "string"
+            }
+          }
+        ],
+        "aggregationWindow": "string (e.g., 'last 10 scenarios')",
+        "profileVersion": "string (e.g., '1.0')",
+        "createdAt": "ISO 8601 timestamp"
+      },
+      "immutabilityGuarantee": "Input is read-only; service never modifies thinking profile data"
+    },
+    {
+      "name": "responseEvaluationSignals",
+      "source": "Validity Checker (Layer 3)",
+      "type": "EvaluativeInterpretation",
+      "required": false,
+      "description": "Optional and low-weighted; correctness is context, not conclusion",
+      "structure": {
+        "scenarioId": "string",
+        "skillScores": {
+          "logic": "float (0.0-1.0)",
+          "communication": "float (0.0-1.0)",
+          "completeness": "float (0.0-1.0)"
+        },
+        "partialCorrectness": {
+          "step1": "enum: correct | partially_correct | incorrect | not_attempted",
+          "step2": "enum: correct | partially_correct | incorrect | not_attempted"
+        },
+        "timeSpent": "duration (ISO 8601)",
+        "attemptCount": "integer",
+        "evaluationVersion": "string",
+        "createdAt": "ISO 8601 timestamp"
+      },
+      "immutabilityGuarantee": "Input is read-only; service never modifies evaluation data"
+    },
+    {
+      "name": "scenarioProgressionData",
+      "source": "Question Selector logs + Session Guardian",
+      "type": "ProgressionHistory",
+      "required": true,
+      "structure": {
+        "scenariosAttempted": "integer",
+        "scenarioDetails": [
+          {
+            "scenarioId": "string",
+            "title": "string",
+            "category": "string",
+            "difficulty": "enum: novice | developing | competent | advanced | expert",
+            "attemptedAt": "ISO 8601 timestamp",
+            "completionStatus": "enum: completed | abandoned | in_progress"
+          }
+        ],
+        "difficultyDistribution": {
+          "novice": "integer",
+          "developing": "integer",
+          "competent": "integer",
+          "advanced": "integer",
+          "expert": "integer"
+        },
+        "categoriesExplored": "array of strings",
+        "nextRecommendation": {
+          "scenarioId": "string",
+          "title": "string",
+          "difficulty": "string",
+          "rationale": "string"
+        }
+      }
+    },
+    {
+      "name": "techniquesAndApproaches",
+      "source": "Interaction Capture (Layer 1) + Guidance Composer logs",
+      "type": "TechniqueUsage",
+      "required": false,
+      "structure": {
+        "techniques": "array of strings (e.g., 'Stated assumptions explicitly')",
+        "hintUsage": {
+          "hintsRequested": "integer",
+          "hintsApplied": "integer",
+          "selfCorrectedAfterHint": "boolean"
+        },
+        "selfCorrectionPatterns": "array of strings"
+      }
+    },
+    {
+      "name": "userContext",
+      "source": "Session Guardian + User Profile Store",
+      "type": "UserContext",
+      "required": true,
+      "structure": {
+        "userId": "string",
+        "mode": "enum: practice | learning | exam | certification | challenge | manual",
+        "maturityBand": "enum: novice | developing | competent | advanced | expert",
+        "sessionType": "enum: adaptive | sequential | remedial | stretch_challenge",
+        "isStudent": "boolean (true for Class 6-12)",
+        "sessionCount": "integer",
+        "historicalEngagement": {
+          "sessionFrequency": "string (e.g., '3-4 per week')",
+          "completionRate": "float (0.0-1.0)"
+        }
+      }
+    },
+    {
+      "name": "historicalTrends",
+      "source": "Data Store (time-series aggregation)",
+      "type": "TrendAnalysis",
+      "required": false,
+      "structure": {
+        "signalTrends": {
+          "signalName": {
+            "week1": "enum: low | medium | high",
+            "week2": "enum: low | medium | high",
+            "week3": "enum: low | medium | high"
+          }
+        },
+        "maturityProgression": [
+          {
+            "date": "ISO 8601 date",
+            "band": "enum: novice | developing | competent | advanced | expert",
+            "reason": "string"
+          }
+        ],
+        "difficultyProgression": "array of difficulty levels over time"
+      }
+    }
+  ],
+
+  "outputs": [
+    {
+      "name": "userFacingNarrative",
+      "audience": "Student/User",
+      "type": "InterpretiveNarrative",
+      "description": "Plain-language story of user's thinking approach, strengths, and growth opportunities",
+      "characteristics": [
+        "Mode-aware (adapts tone and content to practice/exam/certification)",
+        "Interpretive (explains what signals mean, not just levels)",
+        "Encouraging (frames growth areas positively)",
+        "Actionable (provides concrete next steps)",
+        "Privacy-preserving (no maturity bands, no raw signal levels, no comparisons)"
+      ],
+      "prohibitions": [
+        "Never expose maturity band labels",
+        "Never show raw signal levels (Low/Medium/High)",
+        "Never compare to other users",
+        "Never use deficit framing (especially for students)",
+        "Never include technical jargon from framework"
+      ],
+      "format": "Plain text narrative, 200-400 words",
+      "example": "See Appendix A in 08-AGGREGATION-REPORTING.md"
+    },
+    {
+      "name": "educatorReport",
+      "audience": "Educator/Admin",
+      "type": "ComprehensiveReport",
+      "description": "Detailed diagnostic report with signal levels, trends, evidence, and actionable recommendations",
+      "characteristics": [
+        "Detailed (includes signal levels, maturity context, evidence)",
+        "Diagnostic (highlights gaps, strengths, patterns)",
+        "Contextual (shows maturity-normalized interpretation)",
+        "Actionable (recommends interventions, scenario assignments)"
+      ],
+      "allowedContent": [
+        "Signal levels with maturity context",
+        "Trend analysis with evidence",
+        "Remedial flags and stretch challenge indicators",
+        "Scenario progression and difficulty distribution",
+        "Intervention recommendations"
+      ],
+      "prohibitions": [
+        "Never expose to unauthorized parties",
+        "Never use deficit framing (use developmental language)",
+        "Never lead with correctness scores (thinking profile is primary)"
+      ],
+      "format": "Structured text report with sections (Thinking Signals, Progression, Interventions)",
+      "example": "See Appendix B in 08-AGGREGATION-REPORTING.md"
+    },
+    {
+      "name": "machineReadableJSON",
+      "audience": "APIs, Dashboards, Analytics, Downstream Systems",
+      "type": "StructuredData",
+      "description": "Versioned JSON report with complete data layers for programmatic consumption",
+      "characteristics": [
+        "Standardized schema (versioned, backward-compatible)",
+        "Complete (includes all relevant data layers)",
+        "Filterable (consumers can request subsets)",
+        "Timestamped (generation time + data-as-of time)"
+      ],
+      "requiredFields": [
+        "reportVersion (string)",
+        "reportType (enum)",
+        "userId (string)",
+        "generatedAt (ISO 8601 timestamp)",
+        "dataAsOf (ISO 8601 timestamp)",
+        "mode (enum)",
+        "thinkingProfile (object)",
+        "scenarioProgression (object)"
+      ],
+      "optionalFields": [
+        "maturityBand (only in educator/admin reports)",
+        "responseEvaluation (low-weighted context)",
+        "suggestions (array of actionable recommendations)"
+      ],
+      "format": "JSON conforming to schema in Appendix C of 08-AGGREGATION-REPORTING.md"
+    },
+    {
+      "name": "reportMetadata",
+      "audience": "System (for caching, invalidation, audit)",
+      "type": "Metadata",
+      "structure": {
+        "reportId": "string (unique identifier)",
+        "reportVersion": "string (schema version)",
+        "generatedAt": "ISO 8601 timestamp",
+        "dataAsOf": "ISO 8601 timestamp",
+        "inputSources": {
+          "thinkingProfileVersion": "string",
+          "evaluationVersion": "string",
+          "progressionDataVersion": "string"
+        },
+        "cacheKey": "string (for cache lookup)",
+        "ttl": "integer (time-to-live in seconds)"
+      }
+    }
+  ],
+
+  "aggregationRules": [
+    {
+      "rule": "Signal Summarization",
+      "description": "Aggregate signals across multiple scenarios to identify consistent patterns",
+      "logic": [
+        "For each signal, compute frequency of Low/Medium/High levels across scenario window",
+        "Identify most common level as 'current level'",
+        "Detect trend by comparing early vs. recent scenarios (improving/stable/declining)",
+        "Calculate confidence based on consistency (high confidence if 80%+ scenarios agree)",
+        "Attach maturity context from Phase G normalization"
+      ],
+      "immutabilityGuarantee": "Never modify raw signal values; aggregation creates new derived view"
+    },
+    {
+      "rule": "Pattern Identification",
+      "description": "Identify cross-signal patterns (strengths, growth areas, emerging skills)",
+      "logic": [
+        "Strengths: Signals with High level, stable/improving trend, high confidence",
+        "Growth Areas: Signals with Low level, stable/declining trend, flagged for remediation",
+        "Emerging Skills: Signals with improving trend (Low→Medium or Medium→High)",
+        "Stable Behaviors: Signals with stable trend and high confidence"
+      ],
+      "output": "Categorized signal groups for narrative generation"
+    },
+    {
+      "rule": "Correctness Contextualization",
+      "description": "Integrate response evaluation without overweighting correctness",
+      "logic": [
+        "Correctness scores are included as context, not conclusion",
+        "Lead with thinking profile interpretation",
+        "Use correctness to explain 'why' (e.g., 'Strong structuring led to correct solution')",
+        "Never reduce report to pass/fail based solely on correctness",
+        "Weight: Thinking profile 70%, Correctness 30% (conceptual, not literal formula)"
+      ],
+      "constitutionalPrinciple": "Evaluation is step-aware, not outcome-aware (Phase A)"
+    },
+    {
+      "rule": "Trend Analysis",
+      "description": "Compare current signals to historical data to detect growth or decline",
+      "logic": [
+        "Retrieve signal values from past 4 weeks (or 20 scenarios, whichever is fewer)",
+        "Compare current week to Week-4, Week-3, Week-2, Week-1",
+        "Classify as improving (upward trend), stable (no change), declining (downward trend)",
+        "Note significant events (e.g., maturity re-baselining, difficulty increase)"
+      ],
+      "output": "Trend classification and supporting evidence"
+    },
+    {
+      "rule": "Mode-Weighted Aggregation",
+      "description": "Weight signals differently based on mode context",
+      "logic": [
+        "Practice/Learning: Weight exploration signals higher (Clarification-Seeking, Ambiguity Handling)",
+        "Exam/Certification: Weight execution signals higher (Structuring, Risk Awareness)",
+        "Challenge: Weight all signals equally to assess holistic capability"
+      ],
+      "note": "Weighting affects narrative emphasis, not signal values themselves"
+    },
+    {
+      "rule": "Insufficient Data Handling",
+      "description": "Handle cases where aggregation window is too small for confident assessment",
+      "logic": [
+        "If user has <3 scenarios: Flag as 'Insufficient data for comprehensive profile'",
+        "If signal appears in <50% of scenarios: Flag as 'Low confidence'",
+        "In reports, note early stage and avoid strong claims about trends"
+      ]
+    },
+    {
+      "rule": "Aggregation Immutability",
+      "description": "Ensure aggregation never modifies underlying data layers",
+      "enforcement": [
+        "All inputs are read-only references (no write access)",
+        "Aggregation produces new objects in memory, never updates source data",
+        "Reports are stored separately from input layers (Phase F: Layer 5 - Presentation View)"
+      ],
+      "constitutionalPrinciple": "Immutability is sacred (Phase F)"
+    }
+  ],
+
+  "guardLogicBoundaries": [
+    {
+      "guard": "Mode-Specific Content Filtering",
+      "description": "Prevent content that violates mode boundaries from appearing in reports",
+      "rules": [
+        "Practice Mode: Remove grades, scores, comparisons; include hints, encouragement, suggestions",
+        "Learning Mode: Remove grades; include concept-based feedback, technique demonstrations",
+        "Exam Mode: Remove hints, encouragement, suggestions; include factual performance summary",
+        "Certification Mode: Remove hints, guidance; include pass/fail status, criteria met/unmet",
+        "Challenge Mode: Remove grades; include recognition, stretch recommendations",
+        "Manual Mode: Defer to educator control; no automatic filtering"
+      ],
+      "enforcementPoint": "Before narrative generation (Stage 4 of aggregation workflow)",
+      "constitutionalBasis": "Phase D: Guard Logic Constitution"
+    },
+    {
+      "guard": "Privacy Enforcement",
+      "description": "Prevent exposure of other users' data or inappropriate comparisons",
+      "rules": [
+        "Never include data from other users in reports",
+        "Never compare to class averages or percentiles",
+        "Never show leaderboards or rankings",
+        "Allow self-comparisons over time (e.g., 'Your score improved since last week')",
+        "Allow comparisons to maturity baselines (expected ranges, not other users)"
+      ],
+      "enforcementPoint": "Before report output (Stage 5 validation)",
+      "constitutionalBasis": "Phase D: Guard Logic Constitution"
+    },
+    {
+      "guard": "Maturity Band Concealment (User-Facing Reports)",
+      "description": "Prevent maturity bands from being exposed to users",
+      "rules": [
+        "User-facing reports: Strip all mentions of maturity bands (Novice, Developing, etc.)",
+        "User-facing reports: Rephrase maturity-contextualized interpretations in neutral language",
+        "Educator reports: Maturity bands allowed and encouraged for diagnostic insight",
+        "Machine-readable JSON: Maturity bands included only if audience is educator/admin"
+      ],
+      "enforcementPoint": "Before narrative generation, with audience-awareness check",
+      "constitutionalBasis": "Phase G: Maturity Baselines & Normalization"
+    },
+    {
+      "guard": "Signal Level Abstraction (User-Facing Reports)",
+      "description": "Prevent raw signal levels (Low/Medium/High) from being exposed to users",
+      "rules": [
+        "User-facing reports: Replace 'Low/Medium/High' with interpretive language",
+        "Example: 'Low Clarification-Seeking' → 'Consider asking more clarifying questions'",
+        "Educator reports: Raw signal levels allowed with full context",
+        "Machine-readable JSON: Raw levels included for programmatic processing"
+      ],
+      "enforcementPoint": "During narrative construction (Stage 4)",
+      "constitutionalBasis": "Phase E: Cognitive Signal Framework"
+    },
+    {
+      "guard": "Student Safeguards",
+      "description": "Enforce stricter protections for school-aged users (Class 6-12)",
+      "rules": [
+        "No negative framing: Replace 'weak', 'struggling', 'deficient' with 'developing', 'building', 'emerging'",
+        "Mandatory encouragement: Every student report must acknowledge effort and growth",
+        "No comparisons (ever): Even maturity baseline comparisons must be framed developmentally",
+        "Educator reports: Use developmental language ('Student developing skill in...')"
+      ],
+      "enforcementPoint": "Throughout aggregation and narrative generation",
+      "trigger": "userContext.isStudent === true",
+      "constitutionalBasis": "Phase G: Maturity Baselines, Section IX"
+    },
+    {
+      "guard": "Remedial Flag Handling",
+      "description": "Handle remedial flags without alarming users or creating negative framing",
+      "rules": [
+        "User-facing: Frame remedial area as 'growth opportunity' or 'next challenge'",
+        "Educator-facing: Explicitly flag remedial focus with intervention recommendations",
+        "Do not use terms like 'remedial', 'deficient', 'failing' in user-facing reports"
+      ],
+      "enforcementPoint": "During pattern identification and narrative construction",
+      "constitutionalBasis": "Phase A: System Constitution (No labels, no judgment)"
+    },
+    {
+      "guard": "Correctness De-Emphasis",
+      "description": "Prevent correctness from dominating report narrative",
+      "rules": [
+        "Never lead report with 'You got X out of Y correct'",
+        "Lead with thinking profile interpretation",
+        "Use correctness to explain outcomes, not define them",
+        "In student reports, emphasize 'how you thought' over 'whether you were right'"
+      ],
+      "enforcementPoint": "During narrative construction priority ordering",
+      "constitutionalBasis": "Phase A: System Constitution (Evaluation is step-aware)"
+    }
+  ],
+
+  "serviceBoundaries": [
+    {
+      "boundary": "Does NOT Generate Profiles",
+      "description": "Thinking Profiler generates profiles; Reporting Service aggregates and narrates them",
+      "rationale": "Separation of concerns: profiling logic separate from reporting logic",
+      "enforcement": "Service has no signal extraction or profiling algorithms"
+    },
+    {
+      "boundary": "Does NOT Evaluate Responses",
+      "description": "Validity Checker evaluates responses; Reporting Service reports evaluation results",
+      "rationale": "Evaluation logic must remain independent and auditable",
+      "enforcement": "Service has no correctness checking or rubric scoring logic"
+    },
+    {
+      "boundary": "Does NOT Select Scenarios",
+      "description": "Question Selector handles scenario selection; Reporting Service reports selection rationale",
+      "rationale": "Selection logic must adapt to profiles without coupling to reporting",
+      "enforcement": "Service has no scenario recommendation algorithms"
+    },
+    {
+      "boundary": "Does NOT Modify Historical Data",
+      "description": "Reporting Service is read-only; never updates source data layers",
+      "rationale": "Phase F immutability guarantee must be preserved",
+      "enforcement": "Service has no write access to Layers 1-4; only produces Layer 5 (Presentation View)"
+    },
+    {
+      "boundary": "Does NOT Enforce User Actions",
+      "description": "Reports inform and suggest; they do not force users to take actions",
+      "rationale": "Users (and educators) retain autonomy over next steps",
+      "enforcement": "Service outputs are informational only; no automatic redirects or forced scenario assignments"
+    },
+    {
+      "boundary": "Does NOT Couple to Controllers/UI",
+      "description": "Service operates on domain objects; controllers handle HTTP/API concerns",
+      "rationale": "Reusability across web, mobile, CLI, analytics contexts",
+      "enforcement": "Service has no knowledge of HTTP requests, frontend frameworks, or API contracts"
+    },
+    {
+      "boundary": "Does NOT Store Reports Internally",
+      "description": "Service generates reports on demand; external system handles persistence and caching",
+      "rationale": "Storage strategy may vary (database, file system, cache); service remains agnostic",
+      "enforcement": "Service returns report objects; caller decides whether/where to store"
+    }
+  ],
+
+  "reportTypes": [
+    {
+      "type": "Practice Mode User Narrative",
+      "audience": "Student/User in Practice Mode",
+      "tone": "Supportive, developmental, encouraging",
+      "structure": [
+        "Lead with recognition of effort and progress",
+        "Highlight 1-2 strengths with specific evidence",
+        "Frame 1 growth area as opportunity (not deficit)",
+        "Provide 2-3 concrete next steps or techniques to try",
+        "Close with encouragement"
+      ],
+      "prohibitions": ["Grades", "Scores", "Comparisons", "Negative framing", "Maturity bands"],
+      "allowedContent": ["Narrative feedback", "Technique suggestions", "Growth opportunities", "Hints for next scenarios"],
+      "constraints": {
+        "maxLength": "400 words",
+        "readingLevel": "Grade 8-10 (for Class 6-12 students)"
+      }
+    },
+    {
+      "type": "Exam Mode User Narrative",
+      "audience": "Student/User in Exam Mode",
+      "tone": "Neutral, factual, minimal interpretation",
+      "structure": [
+        "Performance summary (structured, clear)",
+        "Areas of strength (factual, evidence-based)",
+        "Areas for development (factual, no hints)",
+        "Overall assessment (based on rubric if applicable)"
+      ],
+      "prohibitions": ["Hints", "Technique recommendations", "Encouragement", "Suggestions for next scenarios"],
+      "allowedContent": ["Performance summary", "Factual assessment", "Skill strengths/weaknesses"],
+      "constraints": {
+        "maxLength": "300 words",
+        "tone": "Professional, objective"
+      }
+    },
+    {
+      "type": "Certification Result",
+      "audience": "Student/User in Certification Mode",
+      "tone": "Formal, criteria-based, definitive",
+      "structure": [
+        "Pass/Fail status (clear, immediate)",
+        "Criteria met/not met (factual list)",
+        "Overall score (if applicable)",
+        "Certification level achieved",
+        "Certificate ID and validity dates"
+      ],
+      "prohibitions": ["Growth guidance", "Hints", "Encouragement", "Next steps"],
+      "allowedContent": ["Pass/fail status", "Criteria checklist", "Score", "Certification details"],
+      "constraints": {
+        "format": "Formal certificate language",
+        "includes": "Unique certificate ID, issuance date, expiration date"
+      }
+    },
+    {
+      "type": "Educator Diagnostic Report",
+      "audience": "Educator/Admin",
+      "tone": "Detailed, diagnostic, actionable",
+      "structure": [
+        "Student profile summary (maturity, session count, mode)",
+        "Thinking signals with levels, trends, evidence, maturity context",
+        "Scenario progression and difficulty distribution",
+        "Success patterns and struggle areas",
+        "Suggested interventions (specific scenario assignments, technique focus)",
+        "Engagement metrics (session frequency, completion rate)",
+        "Historical trends (signal evolution, maturity progression)"
+      ],
+      "prohibitions": ["Deficit framing (use developmental language)", "Exposure to unauthorized parties"],
+      "allowedContent": ["All signal details", "Maturity bands", "Remedial flags", "Intervention recommendations"],
+      "constraints": {
+        "format": "Structured sections with clear headings",
+        "includes": "Actionable next steps for educator"
+      }
+    },
+    {
+      "type": "Analytics Dashboard Data",
+      "audience": "System Analytics, Research, Dashboards",
+      "tone": "Structured, complete, machine-readable",
+      "structure": "JSON conforming to schema (see outputs.machineReadableJSON)",
+      "prohibitions": ["Student-identifiable data in aggregate analytics (anonymization required)"],
+      "allowedContent": ["All data layers", "Full signal details", "Trends", "Metadata"],
+      "constraints": {
+        "format": "Valid JSON, schema-validated",
+        "versioning": "Explicit reportVersion field",
+        "filtering": "Support selective field inclusion"
+      }
+    }
+  ],
+
+  "dependencies": [
+    {
+      "service": "Thinking Profiler",
+      "relationship": "One-way dependency (Thinking Profiler → Reporting Service)",
+      "dataFlow": "Thinking Profiler generates aggregated profiles (Layer 4); Reporting Service reads them",
+      "coupling": "Decoupled via data contracts (Phase C: Structural Contracts)",
+      "note": "Reporting Service never calls Thinking Profiler methods; only reads its outputs"
+    },
+    {
+      "service": "Validity Checker",
+      "relationship": "One-way dependency (Validity Checker → Reporting Service)",
+      "dataFlow": "Validity Checker generates evaluative interpretations (Layer 3); Reporting Service reads them",
+      "coupling": "Decoupled via data contracts",
+      "note": "Response evaluation is optional input; Reporting Service functions without it"
+    },
+    {
+      "service": "Question Selector",
+      "relationship": "One-way dependency (Question Selector → Reporting Service)",
+      "dataFlow": "Question Selector logs scenario recommendations and rationale; Reporting Service reads logs",
+      "coupling": "Decoupled via data contracts",
+      "note": "Reporting Service reads selection history but never influences future selections"
+    },
+    {
+      "service": "Session Guardian",
+      "relationship": "One-way dependency (Session Guardian → Reporting Service)",
+      "dataFlow": "Session Guardian provides user context (mode, session type); Reporting Service reads context",
+      "coupling": "Decoupled via context objects",
+      "note": "Session Guardian enforces mode boundaries; Reporting Service respects them in output"
+    },
+    {
+      "service": "Data Store / Persistence Layer",
+      "relationship": "Bidirectional (but separation maintained)",
+      "dataFlow": "Reporting Service reads historical data for trends; writes generated reports to storage",
+      "coupling": "Decoupled via repository pattern or data access layer",
+      "note": "Storage implementation (database, cache, file system) is abstracted from service logic"
+    },
+    {
+      "externalDependency": "Guard Logic Engine",
+      "relationship": "Reporting Service calls guard logic to validate outputs before delivery",
+      "dataFlow": "Service submits report draft to guard logic; guard logic returns filtered/validated report",
+      "coupling": "Decoupled via guard logic API (Phase D: Guard Logic Constitution)",
+      "note": "Guard logic is reusable across all services; not specific to reporting"
+    }
+  ],
+
+  "oneWayDataFlow": {
+    "principle": "Data flows downstream only; no upstream modifications",
+    "flow": [
+      "Layer 1 (Raw Snapshot) → Layer 2 (Descriptive Interpretation) → Layer 3 (Evaluative Interpretation) → Layer 4 (Aggregated Profile) → Layer 5 (Presentation View / Reports)",
+      "Reporting Service operates at Layer 5; never writes to Layers 1-4"
+    ],
+    "enforcement": [
+      "Read-only access to upstream layers",
+      "Reports stored separately from source data",
+      "No feedback loops that modify thinking profiles or evaluations"
+    ],
+    "constitutionalBasis": "Phase A: System Constitution, Phase F: Data Lifecycle"
+  },
+
+  "reusabilityStrategy": {
+    "principle": "Reporting Service is a pure domain service, reusable across contexts",
+    "contexts": [
+      "Web application (user dashboard, educator portal)",
+      "Mobile application (student app, parent app)",
+      "CLI tools (admin scripts, data export)",
+      "Analytics pipelines (batch reporting, trend analysis)",
+      "API endpoints (REST, GraphQL)"
+    ],
+    "decouplingMechanisms": [
+      "Service operates on domain objects (ThinkingProfile, ResponseEvaluation, etc.), not HTTP requests",
+      "Service returns domain objects (Report, Narrative, JSON), not HTTP responses",
+      "Controllers/adapters handle serialization, authentication, authorization",
+      "Service has no knowledge of delivery mechanism (email, dashboard, PDF, API)"
+    ],
+    "testability": [
+      "Service can be unit tested with mock inputs (no database, no HTTP server required)",
+      "Aggregation rules can be tested independently",
+      "Guard logic interactions can be tested with mock guard engine"
+    ]
+  },
+
+  "notes": "This Reporting Service design is fully aligned with the constitutional framework established in Phases A-I. It is a reusable, decoupled domain service that aggregates data from upstream services without modifying them, applies mode-aware and audience-aware transformations, and produces outputs that respect all guard logic boundaries. The service is technology-agnostic and can be implemented in any language or framework that supports domain-driven design principles. Key design decisions include: (1) Read-only access to all input layers to preserve immutability (Phase F), (2) Mode-specific content filtering enforced by guard logic (Phase D), (3) Maturity band concealment for users but exposure for educators (Phase G), (4) Positive framing and student safeguards (Phase G Section IX), (5) Thinking profile emphasized over correctness (Phase A), (6) Reports versioned and timestamped for auditability, (7) Service boundaries prevent coupling to profiling, evaluation, or selection logic, ensuring independent evolution and testing. This design is frozen for MVP and may only be amended through explicit versioning and constitutional review."
+}

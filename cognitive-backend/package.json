@@ -1,0 +1,46 @@
+{
+  "name": "cognitive-backend",
+  "private": true,
+  "version": "0.0.0",
+  "description": "a Sails application",
+  "keywords": [],
+  "dependencies": {
+    "@sailshq/connect-redis": "^6.1.3",
+    "@sailshq/lodash": "^3.10.6",
+    "@sailshq/socket.io-redis": "^6.1.2",
+    "axios": "^1.13.3",
+    "bcrypt": "^5.1.1",
+    "dotenv": "^17.2.3",
+    "grunt": "1.0.4",
+    "jsonwebtoken": "^9.0.2",
+    "sails": "^1.5.15",
+    "sails-hook-grunt": "^5.0.0",
+    "sails-hook-orm": "^4.0.3",
+    "sails-hook-sockets": "^3.0.0",
+    "sails-mongo": "^2.1.2",
+    "uuid": "^11.0.5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.7",
+    "eslint": "5.16.0"
+  },
+  "scripts": {
+    "start": "NODE_ENV=production node app.js",
+    "test": "npm run lint && npm run custom-tests && echo 'Done.'",
+    "lint": "./node_modules/eslint/bin/eslint.js . --max-warnings=0 --report-unused-disable-directives && echo '✔  Your .js files look good.'",
+    "custom-tests": "echo \"(No other custom tests yet.)\" && echo",
+    "seed": "node seeders/run-all-seeders.js",
+    "seed:students": "node seeders/student.seeder.js",
+    "seed:skills": "node seeders/skill-matrix.seeder.js"
+  },
+  "main": "app.js",
+  "repository": {
+    "type": "git",
+    "url": "git://github.com/anonymous node/sails user/cognitive-backend.git"
+  },
+  "author": "anonymous node/sails user",
+  "license": "",
+  "engines": {
+    "node": "^22.19"
+  }
+}

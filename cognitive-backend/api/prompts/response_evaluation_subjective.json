@@ -1,0 +1,227 @@
+{
+  "name": "response_evaluation_subjective",
+  "description": "Evaluate subjective student responses using assessment intent criteria",
+  "version": "1.0",
+  "author": "Cognivia",
+  "variables": {
+    "questionType": {
+      "type": "string",
+      "required": true,
+      "description": "Type of question being evaluated"
+    },
+    "questionDescription": {
+      "type": "string",
+      "required": true,
+      "description": "The question text"
+    },
+    "questionOptions": {
+      "type": "string",
+      "required": false,
+      "default": "",
+      "description": "Question options if applicable"
+    },
+    "correctAnswer": {
+      "type": "string",
+      "required": true,
+      "description": "The correct answer or expected response"
+    },
+    "studentResponse": {
+      "type": "string",
+      "required": true,
+      "description": "Student's submitted answer"
+    },
+    "conversationHistory": {
+      "type": "string",
+      "required": false,
+      "default": "No conversation",
+      "description": "Conversation history if available"
+    },
+    "primarySkill": {
+      "type": "string",
+      "required": true,
+      "description": "Primary skill being tested"
+    },
+    "contentWeight": {
+      "type": "number",
+      "required": true,
+      "description": "Weight for content/correctness (0-100)"
+    },
+    "communicationWeight": {
+      "type": "number",
+      "required": true,
+      "description": "Weight for communication quality (0-100)"
+    },
+    "requiredPointsJSON": {
+      "type": "string",
+      "required": true,
+      "description": "JSON string of required points to cover"
+    },
+    "optionalPointsJSON": {
+      "type": "string",
+      "required": false,
+      "default": "[]",
+      "description": "JSON string of optional bonus points"
+    },
+    "misconceptionsJSON": {
+      "type": "string",
+      "required": false,
+      "default": "[]",
+      "description": "JSON string of common misconceptions"
+    },
+    "clarityWeight": {
+      "type": "number",
+      "required": true,
+      "description": "Weight for clarity in communication (0-100)"
+    },
+    "structureWeight": {
+      "type": "number",
+      "required": true,
+      "description": "Weight for structure in communication (0-100)"
+    },
+    "coherenceWeight": {
+      "type": "number",
+      "required": true,
+      "description": "Weight for coherence in communication (0-100)"
+    },
+    "concisenessWeight": {
+      "type": "number",
+      "required": true,
+      "description": "Weight for conciseness in communication (0-100)"
+    },
+    "allowMultipleLanguages": {
+      "type": "boolean",
+      "required": true,
+      "description": "Whether to accept answers in multiple languages"
+    },
+    "penalizeGrammar": {
+      "type": "boolean",
+      "required": true,
+      "description": "Whether to penalize grammar/spelling errors"
+    },
+    "maxScore": {
+      "type": "number",
+      "required": true,
+      "description": "Maximum possible score"
+    }
+  },
+  "template": [
+    "You are an expert educational evaluator assessing a student's response to a subjective question.",
+    "",
+    "## Question Context",
+    "",
+    "**Question Type:** {{questionType}}",
+    "**Primary Skill Being Tested:** {{primarySkill}}",
+    "",
+    "**Question:**",
+    "{{questionDescription}}",
+    "",
+    "{{questionOptions}}",
+    "",
+    "**Expected/Correct Answer:**",
+    "{{correctAnswer}}",
+    "",
+    "**Student's Response:**",
+    "{{studentResponse}}",
+    "",
+    "**Conversation History:**",
+    "{{conversationHistory}}",
+    "",
+    "## Evaluation Criteria",
+    "",
+    "### Content Evaluation ({{contentWeight}}% of total score)",
+    "",
+    "**Required Points to Cover:**",
+    "{{requiredPointsJSON}}",
+    "",
+    "**Optional Bonus Points:**",
+    "{{optionalPointsJSON}}",
+    "",
+    "**Common Misconceptions (penalty if present):**",
+    "{{misconceptionsJSON}}",
+    "",
+    "### Communication Evaluation ({{communicationWeight}}% of total score)",
+    "",
+    "- **Clarity** ({{clarityWeight}}%): Is the response easy to understand?",
+    "- **Structure** ({{structureWeight}}%): Is there logical flow and organization?",
+    "- **Coherence** ({{coherenceWeight}}%): Are ideas well-connected?",
+    "- **Conciseness** ({{concisenessWeight}}%): Is it appropriately concise without being verbose?",
+    "",
+    "### Language Flexibility",
+    "",
+    "- **Allow Multiple Languages:** {{allowMultipleLanguages}}",
+    "- **Penalize Grammar:** {{penalizeGrammar}}",
+    "- **Focus:** Prioritize MEANING and UNDERSTANDING over exact phrasing",
+    "",
+    "## Your Task",
+    "",
+    "Evaluate the student's response using the above criteria. Follow these principles:",
+    "",
+    "1. **Language-Agnostic Evaluation:**",
+    "   - If allowMultipleLanguages is true, accept answers in ANY language",
+    "   - Focus on conceptual understanding, not linguistic perfection",
+    "   - Unless penalizeGrammar is true, ignore spelling/grammar errors",
+    "",
+    "2. **Content Scoring:**",
+    "   - Check coverage of each required point (partial credit for partial coverage)",
+    "   - Award bonus points for optional points covered",
+    "   - Deduct points for misconceptions detected",
+    "   - Score: 0-100",
+    "",
+    "3. **Communication Scoring:**",
+    "   - Rate clarity, structure, coherence, conciseness each on 0-100 scale",
+    "   - Calculate weighted average based on provided weights",
+    "   - Overall communication score: 0-100",
+    "",
+    "4. **Final Scoring:**",
+    "   - Calculate: (contentScore × {{contentWeight}} + communicationScore × {{communicationWeight}}) / 100",
+    "   - Convert to actual points: (finalScore / 100) × {{maxScore}}",
+    "   - Determine if correct (>= 70% = correct, < 70% = incorrect)",
+    "",
+    "## Output Format (JSON only)",
+    "",
+    "{",
+    "  \"contentEvaluation\": {",
+    "    \"score\": 0-100,",
+    "    \"requiredPointsCoverage\": [",
+    "      {",
+    "        \"point\": \"point description\",",
+    "        \"covered\": true/false,",
+    "        \"partialCredit\": 0-1,",
+    "        \"evidence\": \"Quote or reference from student response\"",
+    "      }",
+    "    ],",
+    "    \"optionalPointsCoverage\": [",
+    "      {",
+    "        \"point\": \"point description\",",
+    "        \"covered\": true/false,",
+    "        \"evidence\": \"Quote or reference\"",
+    "      }",
+    "    ],",
+    "    \"misconceptionsDetected\": [",
+    "      {",
+    "        \"misconception\": \"description\",",
+    "        \"evidence\": \"Quote showing misconception\"",
+    "      }",
+    "    ],",
+    "    \"justification\": \"Brief explanation of content score\"",
+    "  },",
+    "  \"communicationEvaluation\": {",
+    "    \"clarity\": 0-100,",
+    "    \"structure\": 0-100,",
+    "    \"coherence\": 0-100,",
+    "    \"conciseness\": 0-100,",
+    "    \"overallScore\": 0-100,",
+    "    \"justification\": \"Brief explanation of communication quality\"",
+    "  },",
+    "  \"finalScore\": 0-100,",
+    "  \"actualPoints\": 0-{{maxScore}},",
+    "  \"isCorrect\": true/false,",
+    "  \"overallJustification\": \"Comprehensive explanation combining content and communication assessment\",",
+    "  \"feedback\": \"Constructive feedback for student improvement\",",
+    "  \"strengths\": [\"strength1\", \"strength2\"],",
+    "  \"areasForImprovement\": [\"area1\", \"area2\"]",
+    "}",
+    "",
+    "Evaluate the response now. Focus on understanding and meaning, not superficial language issues."
+  ]
+}

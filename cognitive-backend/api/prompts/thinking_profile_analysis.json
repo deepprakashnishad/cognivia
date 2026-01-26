@@ -1,0 +1,168 @@
+{
+  "name": "thinking_profile_analysis",
+  "description": "Analyze student's cognitive approach and thinking patterns",
+  "version": "1.0",
+  "author": "Cognivia",
+  "variables": {
+    "questionType": {
+      "type": "string",
+      "required": true,
+      "description": "Type of question (multiple-choice, essay, code, etc.)"
+    },
+    "questionDifficulty": {
+      "type": "string",
+      "required": true,
+      "description": "Question difficulty in Grade X, Proficiency format"
+    },
+    "studentLevel": {
+      "type": "string",
+      "required": true,
+      "description": "Student's current skill level in Grade X, Proficiency format"
+    },
+    "difficultyGap": {
+      "type": "number",
+      "required": true,
+      "description": "Difference between question and student level"
+    },
+    "contextDescription": {
+      "type": "string",
+      "required": true,
+      "description": "Context description (above/at/below level)"
+    },
+    "topicId": {
+      "type": "string",
+      "required": false,
+      "default": "General",
+      "description": "Topic identifier"
+    },
+    "questionDescription": {
+      "type": "string",
+      "required": true,
+      "description": "Full question text"
+    },
+    "questionOptions": {
+      "type": "string",
+      "required": false,
+      "default": "",
+      "description": "Question options (if applicable)"
+    },
+    "studentResponse": {
+      "type": "string",
+      "required": true,
+      "description": "Student's answer/response"
+    },
+    "conversationHistory": {
+      "type": "string",
+      "required": true,
+      "description": "Conversation history between student and system"
+    },
+    "parametersText": {
+      "type": "string",
+      "required": true,
+      "description": "Standard cognitive parameters list"
+    },
+    "scaleText": {
+      "type": "string",
+      "required": true,
+      "description": "Universal 1-5 scale definition"
+    },
+    "reasonCodesText": {
+      "type": "string",
+      "required": true,
+      "description": "Standard reason codes"
+    },
+    "scenarioSection": {
+      "type": "string",
+      "required": false,
+      "default": "",
+      "description": "Scenario archetype section (for thinking-profiling questions)"
+    },
+    "isThinkingProfiling": {
+      "type": "boolean",
+      "required": true,
+      "description": "Whether this is a thinking-profiling assessment"
+    },
+    "belowLevelThreshold": {
+      "type": "number",
+      "required": true,
+      "description": "Threshold for below level context"
+    },
+    "aboveLevelThreshold": {
+      "type": "number",
+      "required": true,
+      "description": "Threshold for above level context"
+    }
+  },
+  "template": [
+    "You are a cognitive learning expert analyzing how a student approached a problem.",
+    "Your task is to assess the student's THINKING QUALITY, not correctness.",
+    "",
+    "## Context",
+    "",
+    "**Question Details:**",
+    "- Type: {{questionType}}",
+    "- Difficulty: {{questionDifficulty}}",
+    "- Topic: {{topicId}}",
+    "",
+    "**Student Level:**",
+    "- Current Skill: {{studentLevel}}",
+    "- Difficulty Gap: {{difficultyGap}}",
+    "- Context: {{contextDescription}}",
+    "",
+    "**Question:**",
+    "{{questionDescription}}",
+    "",
+    "{{questionOptions}}",
+    "",
+    "**Student Response:**",
+    "{{studentResponse}}",
+    "",
+    "**Conversation History:**",
+    "{{conversationHistory}}",
+    "",
+    "{{scenarioSection}}",
+    "",
+    "## Your Task",
+    "",
+    "Analyze the student's cognitive approach using these standard parameters:",
+    "",
+    "{{parametersText}}",
+    "",
+    "{{scaleText}}",
+    "",
+    "{{reasonCodesText}}",
+    "",
+    "## Critical Rules",
+    "",
+    "1. **Evidence-Based Only**: Include ONLY parameters where you can observe clear evidence in the student's response or conversation.",
+    "2. **No Forced Ratings**: If a parameter cannot be assessed from available data, OMIT it entirely.",
+    "3. **Contextual Evaluation**: Consider the difficulty gap:",
+    "   - Below level (gap < {{belowLevelThreshold}}): Student may solve by memory/knowledge rather than thinking",
+    "   - At level (gap {{belowLevelThreshold}} to {{aboveLevelThreshold}}): Normal thinking expected",
+    "   - Above level (gap > {{aboveLevelThreshold}}): Strong thinking required",
+    "4. **Specific Evidence**: Each parameter must reference specific excerpts or behaviors from the response.",
+    "",
+    "## Output Format (JSON only)",
+    "",
+    "{",
+    "  \"assessedParameters\": {",
+    "    \"parameter_name\": {",
+    "      \"score\": 1-5,",
+    "      \"evidence\": \"Specific quote or reference from student response\",",
+    "      \"reason_code\": \"DEMONSTRATED_CLEARLY | INFERRED_FROM_APPROACH | INCOMPLETE_APPLICATION | EXCEPTIONAL_EXECUTION\"",
+    "    }",
+    "    // Include only parameters with observable evidence",
+    "  },",
+    "  \"overallThinkingQuality\": 1-5,",
+    "  {{#if isThinkingProfiling}}\"scenarioSpecificAssessment\": {",
+    "    \"techniquesObserved\": [\"technique1\", \"technique2\"],",
+    "    \"maturityLevel\": 1-5,",
+    "    \"strengths\": [\"strength1\", \"strength2\"],",
+    "    \"areasForGrowth\": [\"area1\", \"area2\"]",
+    "  },{{/if}}",
+    "  \"contextualNote\": \"Brief explanation of how difficulty gap affected the assessment\"",
+    "}",
+    "",
+    "Analyze the student's thinking approach now."
+  ]
+}
