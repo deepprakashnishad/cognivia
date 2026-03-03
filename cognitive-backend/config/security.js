@@ -28,11 +28,15 @@ module.exports.security = {
   *                                                                          *
   ***************************************************************************/
 
-  // cors: {
-  //   allRoutes: false,
-  //   allowOrigins: '*',
-  //   allowCredentials: false,
-  // },
+  cors: {
+    allRoutes: true,
+    allowOrigins: '*',
+    allowCredentials: true,
+    allowAnyOriginWithCredentialsUnsafe: true, // Only for development!
+    allowRequestHeaders: 'content-type,authorization',
+    allowResponseHeaders: 'content-type',
+    allowMethods: 'GET,POST,PUT,DELETE,OPTIONS',
+  },
 
 
   /****************************************************************************

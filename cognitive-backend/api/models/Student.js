@@ -70,13 +70,24 @@ module.exports = {
     },
 
     /**
-     * Current grade level (1-12)
-     * Updated annually
+     * Current grade level (grade code from grading.js GRADES registry)
+     *
+     * Accepts any code from the GRADES array in api/utils/grading.js,
+     * covering school, undergrad, postgrad, and professional levels.
+     *
+     * Examples: 'GRADE_6', 'UNDERGRAD_YEAR_1', 'EARLY_PROFESSIONAL'
+     * Updated whenever the student advances a level.
      */
     grade: {
-      type: 'number',
-      min: 1,
-      max: 12,
+      type: 'string',
+      isIn: [
+        'GRADE_1', 'GRADE_2', 'GRADE_3', 'GRADE_4', 'GRADE_5',
+        'GRADE_6', 'GRADE_7', 'GRADE_8', 'GRADE_9', 'GRADE_10',
+        'GRADE_11', 'GRADE_12',
+        'UNDERGRAD_YEAR_1', 'UNDERGRAD_YEAR_2', 'UNDERGRAD_YEAR_3', 'UNDERGRAD_YEAR_4',
+        'POSTGRAD_YEAR_1', 'POSTGRAD_YEAR_2',
+        'EARLY_PROFESSIONAL', 'MID_PROFESSIONAL', 'SENIOR_PROFESSIONAL',
+      ],
       required: true,
     },
 

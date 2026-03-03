@@ -65,9 +65,10 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(({
   const widthClass = fullWidth ? 'w-full' : '';
   
   // Padding classes based on icons
+  // Use larger padding to prevent text overlap with icons
   const paddingClasses = `
-    ${leftIcon ? 'pl-10' : 'pl-3'}
-    ${rightIcon ? 'pr-10' : 'pr-3'}
+    ${leftIcon ? 'pl-12' : 'pl-3'}
+    ${rightIcon ? 'pr-12' : 'pr-3'}
   `;
   
   // Combine all classes
@@ -95,7 +96,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(({
       <div className="relative">
         {/* Left Icon */}
         {leftIcon && (
-          <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-tertiary">
+          <div className="absolute inset-y-0 left-0 pl-3 flex items-center text-tertiary">
             {leftIcon}
           </div>
         )}
@@ -115,7 +116,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(({
         
         {/* Right Icon */}
         {rightIcon && (
-          <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none text-tertiary">
+          <div className="absolute inset-y-0 right-0 pr-3 flex items-center text-tertiary">
             {rightIcon}
           </div>
         )}

@@ -13,6 +13,10 @@
  * - NO side effects
  */
 
+const dotenv = require('dotenv');
+
+dotenv.config();
+
 /**
  * Parse boolean from environment string
  */

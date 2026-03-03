@@ -126,6 +126,18 @@ module.exports = {
       columnName: 'scenario_archetype_id',
     },
 
+    /**
+     * Scenario archetype snapshot (JSON)
+     *
+     * Full archetype definition denormalized from config at time of analysis.
+     * Stored here so cognitive profile calculations remain independent of
+     * future config changes.
+     */
+    scenarioArchetype: {
+      type: 'json',
+      columnName: 'scenario_archetype',
+    },
+
     //  ╔═╗╔═╗╔╗╔╔╦╗╔═╗═╗ ╦╔╦╗╦ ╦╔═╗╦    ╔╦╗╔═╗╔╦╗╔═╗
     //  ║  ║ ║║║║ ║ ║╣ ╔╩╦╝ ║ ║ ║╠═╣║    ║║╠═╣ ║ ╠═╣
     //  ╚═╝╚═╝╝╚╝ ╩ ╚═╝╩ ╚═ ╩ ╚═╝╩ ╩╩═╝  ═╩╝╩ ╩ ╩ ╩ ╩
@@ -220,15 +232,16 @@ module.exports = {
     },
 
     /**
-     * Overall thinking quality (1-5)
+     * Overall thinking quality (0-1)
      * 
-     * AI's holistic assessment of thinking quality across all parameters.
+     * Holistic assessment of thinking quality across all parameters.
      * Considers contextual factors and difficulty gap.
+     * Stored as float rounded to 2 decimal places.
      */
     overallThinkingQuality: {
       type: 'number',
-      min: 1,
-      max: 5,
+      min: 0,
+      max: 1,
       allowNull: true,
       columnName: 'overall_thinking_quality',
     },
@@ -507,7 +520,7 @@ module.exports = {
      */
     analysisStatus: {
       type: 'string',
-      isIn: ['pending', 'processing', 'completed', 'failed', 'requires-review'],
+      isIn: ['pending', 'processing', 'completed', 'partial', 'failed', 'requires-review'],
       defaultsTo: 'pending',
       columnName: 'analysis_status',
     },

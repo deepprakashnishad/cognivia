@@ -1,0 +1,796 @@
+/* ==========================================================================
+   QuestionDetail page styles
+   All visual styling for the question attempt page lives here.
+   ========================================================================== */
+
+/* ── Page wrapper ── */
+.qd-page {
+  min-height: 100vh;
+  background-color: var(--color-background);
+}
+
+/* ── Sticky top bar ── */
+.qd-topbar {
+  background-color: var(--color-background);
+  border-bottom: 1px solid var(--color-border);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+.qd-topbar-inner {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 0.75rem 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+@media (min-width: 640px) {
+  .qd-topbar-inner { padding-inline: 1.5rem; }
+}
+
+.qd-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.875rem;
+  color: var(--color-text-secondary);
+  background: none;
+  border: none;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.qd-back-btn:hover {
+  color: var(--color-text-primary);
+}
+
+.qd-breadcrumb {
+  display: none;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.75rem;
+  color: var(--color-text-tertiary);
+}
+
+@media (min-width: 640px) {
+  .qd-breadcrumb { display: flex; }
+}
+
+.qd-breadcrumb-link {
+  transition: color 0.15s ease;
+}
+
+.qd-breadcrumb-link:hover {
+  color: var(--color-text-primary);
+}
+
+.qd-breadcrumb-current {
+  color: var(--color-text-primary);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: 20rem;
+}
+
+.qd-timer {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.875rem;
+  color: var(--color-text-secondary);
+}
+
+/* ── Content area ── */
+.qd-content {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem;
+}
+
+@media (min-width: 640px) {
+  .qd-content { padding: 2rem 1.5rem; }
+}
+
+/* ── Two-column grid ── */
+.qd-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1.5rem;
+}
+
+@media (min-width: 1024px) {
+  .qd-grid { grid-template-columns: 2fr 1fr; }
+}
+
+/* ── Left column ── */
+.qd-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+/* ── Right column ── */
+.qd-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+/* ── Section card (reusable within this page) ── */
+.qd-section {
+  background-color: var(--color-background);
+  border-radius: 1rem;
+  box-shadow: var(--shadow-sm);
+  padding: 1.25rem;
+}
+
+@media (min-width: 640px) {
+  .qd-section { padding: 1.5rem; }
+}
+
+/* ── Badge row inside a section ── */
+.qd-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+/* ── Page title ── */
+.qd-title {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--color-text-primary);
+  margin-bottom: 0.75rem;
+  line-height: 1.375;
+}
+
+@media (min-width: 640px) {
+  .qd-title { font-size: 1.5rem; }
+}
+
+/* ── Context box ── */
+.qd-context-box {
+  margin-bottom: 1rem;
+  padding: 0.75rem 1rem;
+  border-radius: 0.75rem;
+  background-color: var(--color-context-bg);
+  border: 1px solid var(--color-context-border);
+}
+
+.qd-context-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-context-label);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 0.25rem;
+}
+
+.qd-context-text {
+  font-size: 0.875rem;
+  color: var(--color-context-text);
+  line-height: 1.625;
+}
+
+/* ── Section sub-label (e.g. "Question", "Your Answer") ── */
+.qd-section-label {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--color-text-tertiary);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 0.5rem;
+}
+
+.qd-section-label--lg {
+  margin-bottom: 1rem;
+}
+
+/* ── Problem statement body ── */
+.qd-problem-text {
+  font-size: 1rem;
+  color: var(--color-text-primary);
+  line-height: 1.625;
+  white-space: pre-wrap;
+}
+
+/* ── Instructions line ── */
+.qd-instructions {
+  margin-top: 0.75rem;
+  font-size: 0.875rem;
+  color: var(--color-text-secondary);
+  font-style: italic;
+}
+
+/* ==========================================================================
+   ANSWER INPUT COMPONENTS
+   ========================================================================== */
+
+/* ── Shared option button (MCQ + MSQ) ── */
+.qd-option-btn {
+  width: 100%;
+  text-align: left;
+  padding: 0.875rem 1rem;
+  border-radius: 0.75rem;
+  border: 2px solid var(--color-border);
+  background-color: var(--color-background);
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  cursor: pointer;
+}
+
+.qd-option-btn:hover:not(.qd-option-btn--selected) {
+  border-color: var(--color-primary-border-half);
+  background-color: var(--color-surface-hover);
+}
+
+.qd-option-btn--selected {
+  border-color: var(--color-primary);
+  background-color: var(--color-primary-bg-subtle);
+  box-shadow: var(--shadow-sm);
+}
+
+.qd-option-text {
+  font-size: 0.875rem;
+  color: var(--color-text-primary);
+  line-height: 1.625;
+}
+
+/* MCQ round indicator */
+.qd-mcq-indicator {
+  flex-shrink: 0;
+  margin-top: 0.125rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 9999px;
+  border: 2px solid #d1d5db;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #9ca3af;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.qd-mcq-indicator.is-selected {
+  border-color: var(--color-primary);
+  background-color: var(--color-primary);
+  color: white;
+}
+
+.dark .qd-mcq-indicator {
+  border-color: #4b5563;
+}
+
+/* MSQ square indicator */
+.qd-msq-indicator {
+  flex-shrink: 0;
+  margin-top: 0.125rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 0.375rem;
+  border: 2px solid #d1d5db;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.qd-msq-indicator.is-selected {
+  border-color: var(--color-primary);
+  background-color: var(--color-primary);
+}
+
+.qd-msq-indicator-check {
+  color: white;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.dark .qd-msq-indicator {
+  border-color: #4b5563;
+}
+
+/* MSQ hint text */
+.qd-input-hint {
+  font-size: 0.75rem;
+  color: var(--color-text-secondary);
+  font-style: italic;
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.qd-msq-hint-icon {
+  width: 1rem;
+  height: 1rem;
+  border-radius: 0.125rem;
+  border: 1px solid currentColor;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.625rem;
+  opacity: 0.6;
+}
+
+/* ── True / False buttons ── */
+.qd-tf-row {
+  display: flex;
+  gap: 1rem;
+}
+
+.qd-tf-btn {
+  flex: 1;
+  padding: 2rem 1rem;
+  border-radius: 1rem;
+  border: 2px solid var(--color-border);
+  background-color: var(--color-background);
+  font-weight: 700;
+  font-size: 1.25rem;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+  cursor: pointer;
+  color: var(--color-text-secondary);
+}
+
+.qd-tf-btn:hover:not(.qd-tf-btn--true):not(.qd-tf-btn--false) {
+  border-color: #9ca3af;
+  background-color: var(--color-surface-hover);
+}
+
+.qd-tf-btn--true {
+  border-color: var(--color-diff-easy-active);
+  background-color: var(--color-diff-easy-bg);
+  color: var(--color-diff-easy-text);
+  box-shadow: var(--shadow-md);
+}
+
+.qd-tf-btn--false {
+  border-color: var(--color-diff-hard-active);
+  background-color: var(--color-diff-hard-bg);
+  color: var(--color-diff-hard-text);
+  box-shadow: var(--shadow-md);
+}
+
+/* ── Text inputs (short answer, numeric) ── */
+.qd-text-input {
+  width: 100%;
+  padding: 0.75rem 1rem;
+  border-radius: 0.75rem;
+  border: 2px solid var(--color-border);
+  background-color: var(--color-background);
+  color: var(--color-text-primary);
+  font-size: 0.875rem;
+  transition: border-color 0.15s ease;
+}
+
+.qd-text-input:focus {
+  border-color: var(--color-primary);
+  outline: none;
+}
+
+.qd-text-input::placeholder {
+  color: var(--color-text-tertiary);
+}
+
+/* ── Textarea (essay / long text) ── */
+.qd-textarea-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.qd-textarea {
+  width: 100%;
+  padding: 0.75rem 1rem;
+  border-radius: 0.75rem;
+  border: 2px solid var(--color-border);
+  background-color: var(--color-background);
+  color: var(--color-text-primary);
+  font-size: 0.875rem;
+  line-height: 1.625;
+  resize: vertical;
+  transition: border-color 0.15s ease;
+  min-height: 12rem;
+}
+
+.qd-textarea:focus {
+  border-color: var(--color-primary);
+  outline: none;
+}
+
+.qd-textarea::placeholder {
+  color: var(--color-text-tertiary);
+}
+
+.qd-word-count {
+  font-size: 0.75rem;
+  color: var(--color-text-tertiary);
+  text-align: right;
+}
+
+/* ── Numeric input row ── */
+.qd-numeric-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  max-width: 20rem;
+}
+
+/* ── Code blocks ── */
+.qd-code-block {
+  border-radius: 0.75rem;
+  border: 1px solid var(--color-border);
+  overflow: hidden;
+}
+
+.qd-code-chrome {
+  padding: 0.5rem 0.75rem;
+  background-color: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.qd-code-chrome-label {
+  font-size: 0.75rem;
+  font-family: 'JetBrains Mono', monospace;
+  color: var(--color-text-secondary);
+}
+
+.qd-code-starter {
+  padding: 1rem;
+  font-size: 0.75rem;
+  font-family: 'JetBrains Mono', monospace;
+  color: var(--color-text-primary);
+  background-color: var(--color-surface);
+  overflow-x: auto;
+  white-space: pre-wrap;
+}
+
+.qd-code-editor-wrapper {
+  border-radius: 0.75rem;
+  border: 2px solid var(--color-border);
+  overflow: hidden;
+  transition: border-color 0.15s ease;
+}
+
+.qd-code-editor-wrapper:focus-within {
+  border-color: var(--color-primary);
+}
+
+.qd-code-textarea {
+  width: 100%;
+  padding: 1rem;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.875rem;
+  color: var(--color-text-primary);
+  background-color: var(--color-background);
+  resize: vertical;
+  line-height: 1.625;
+  min-height: 18rem;
+}
+
+.qd-code-textarea:focus {
+  outline: none;
+}
+
+.qd-code-textarea::placeholder {
+  color: var(--color-text-tertiary);
+}
+
+/* Terminal dots */
+.qd-dot {
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 9999px;
+}
+
+.qd-dot-red    { background-color: #f87171; }
+.qd-dot-yellow { background-color: #fbbf24; }
+.qd-dot-green  { background-color: #4ade80; }
+
+.qd-code-chrome-type {
+  margin-left: 0.5rem;
+  font-size: 0.75rem;
+  font-family: 'JetBrains Mono', monospace;
+  color: var(--color-text-secondary);
+}
+
+/* ── Matching input ── */
+.qd-match-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.qd-match-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.qd-match-left {
+  flex: 1;
+  padding: 0.625rem 0.75rem;
+  border-radius: 0.5rem;
+  background-color: var(--color-match-left-bg);
+  color: var(--color-match-left-text);
+  border: 1px solid var(--color-match-left-border);
+  font-size: 0.875rem;
+}
+
+.qd-match-arrow {
+  color: #9ca3af;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.qd-match-select {
+  flex: 1;
+  padding: 0.625rem 0.75rem;
+  border-radius: 0.5rem;
+  border: 2px solid var(--color-border);
+  background-color: var(--color-background);
+  color: var(--color-text-primary);
+  font-size: 0.875rem;
+  transition: border-color 0.15s ease;
+}
+
+.qd-match-select:focus {
+  border-color: var(--color-primary);
+  outline: none;
+}
+
+/* ── Ordering input ── */
+.qd-order-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.qd-order-item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--color-border);
+  background-color: var(--color-background);
+  transition: box-shadow 0.15s ease;
+}
+
+.qd-order-item:hover {
+  box-shadow: var(--shadow-sm);
+}
+
+.qd-order-number {
+  flex-shrink: 0;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 9999px;
+  background-color: var(--color-primary-bg-tint);
+  color: var(--color-primary);
+  font-size: 0.875rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.qd-order-text {
+  flex: 1;
+  font-size: 0.875rem;
+  color: var(--color-text-primary);
+}
+
+.qd-order-btns {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.qd-order-move-btn {
+  width: 2rem;
+  height: 2rem;
+  border-radius: 0.5rem;
+  background-color: var(--color-surface);
+  color: var(--color-text-secondary);
+  border: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.875rem;
+  transition: background-color 0.15s ease;
+}
+
+.qd-order-move-btn:hover:not(:disabled) {
+  background-color: var(--color-surface-hover);
+}
+
+.qd-order-move-btn:disabled {
+  opacity: 0.25;
+  cursor: not-allowed;
+}
+
+/* ==========================================================================
+   HINT PANEL
+   ========================================================================== */
+
+.qd-hint-panel {
+  border-radius: 0.75rem;
+  border: 1px solid var(--color-hint-border);
+  background-color: var(--color-hint-bg);
+  overflow: hidden;
+}
+
+.qd-hint-header {
+  padding: 0.75rem 1rem;
+  background-color: var(--color-hint-header-bg);
+  border-bottom: 1px solid var(--color-hint-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.qd-hint-title {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--color-hint-title);
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.qd-hint-count {
+  font-size: 0.75rem;
+  font-weight: 400;
+  opacity: 0.75;
+}
+
+.qd-hint-reveal-btn {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--color-hint-btn);
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.qd-hint-reveal-btn:hover {
+  text-decoration: none;
+}
+
+.qd-hint-body {
+  border-top: none;
+}
+
+.qd-hint-item {
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--color-hint-divider);
+}
+
+.qd-hint-item:last-child {
+  border-bottom: none;
+}
+
+.qd-hint-number {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--color-hint-btn);
+  margin-right: 0.5rem;
+}
+
+.qd-hint-text {
+  font-size: 0.875rem;
+  color: var(--color-hint-body-text);
+}
+
+.qd-hint-placeholder {
+  padding: 0.75rem 1rem;
+  font-size: 0.75rem;
+  color: var(--color-hint-btn);
+  font-style: italic;
+}
+
+/* ==========================================================================
+   SUBMIT ROW
+   ========================================================================== */
+
+.qd-submit-row {
+  margin-top: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.75rem;
+}
+
+@media (min-width: 640px) {
+  .qd-submit-row {
+    flex-direction: row;
+    align-items: center;
+  }
+}
+
+.qd-submit-btn {
+  padding: 0.75rem 2rem;
+  font-size: 1rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.qd-submit-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+@media (min-width: 640px) {
+  .qd-submit-btn { flex: none; }
+}
+
+.qd-empty-hint {
+  font-size: 0.75rem;
+  color: var(--color-text-tertiary);
+  font-style: italic;
+}
+
+.qd-submit-error {
+  font-size: 0.8125rem;
+  color: var(--color-error, #dc2626);
+  font-weight: 500;
+  margin-top: 0.25rem;
+}
+
+/* ── Inline loading spinner (submit button) ── */
+.qd-spinner {
+  width: 1rem;
+  height: 1rem;
+  border-radius: 9999px;
+  border: 2px solid rgba(255, 255, 255, 0.4);
+  border-top-color: white;
+  animation: spin 0.75s linear infinite;
+}
+
+/* ── Stacking wrappers (replace space-y-* utilities) ── */
+.qd-options-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.qd-input-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.qd-sidebar-dl {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+/* ── Large loading spinner (full-screen loading state) ── */
+.qd-spinner-lg {
+  width: 3rem;
+  height: 3rem;
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  border-bottom-color: var(--color-primary);
+  animation: spin 0.75s linear infinite;
+  margin: 0 auto 1rem;
+}

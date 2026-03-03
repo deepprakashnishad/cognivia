@@ -1,24 +1,50 @@
 /**
  * grading.js
  *
- * Maps difficulty scores (1..60) to grade levels (1..12) and proficiency labels.
- * Proficiency cycle per grade: [Novice, Beginner, Intermediate, Advanced, Expert]
- *
- * Exports:
- * - getGradeAndProficiency(score)
- * - mapping object (optional) for direct lookup
+ * Maps difficulty scores to grade registry + proficiency labels.
+ * Uses dynamic grade registry and fixed 5 proficiency levels per grade.
  */
 
-const PROFICIENCIES = [
-  'Novice',
-  'Beginner',
-  'Intermediate',
-  'Advanced',
-  'Expert',
+const GRADES = [
+  { order: 1, code: 'GRADE_1', stage: 'SCHOOL', age: '5-7' },
+  { order: 2, code: 'GRADE_2', stage: 'SCHOOL', age: '6-8' },
+  { order: 3, code: 'GRADE_3', stage: 'SCHOOL', age: '7-9' },
+  { order: 4, code: 'GRADE_4', stage: 'SCHOOL', age: '8-10' },
+  { order: 5, code: 'GRADE_5', stage: 'SCHOOL', age: '9-11' },
+  { order: 6, code: 'GRADE_6', stage: 'SCHOOL', age: '10-12' },
+  { order: 7, code: 'GRADE_7', stage: 'SCHOOL', age: '11-13' },
+  { order: 8, code: 'GRADE_8', stage: 'SCHOOL', age: '12-14' },
+  { order: 9, code: 'GRADE_9', stage: 'SCHOOL', age: '13-15' },
+  { order: 10, code: 'GRADE_10', stage: 'SCHOOL', age: '14-16' },
+  { order: 11, code: 'GRADE_11', stage: 'SCHOOL', age: '16-17' },
+  { order: 12, code: 'GRADE_12', stage: 'SCHOOL', age: '17-18' },
+  { order: 13, code: 'UNDERGRAD_YEAR_1', stage: 'UNDERGRAD', age: '18-20' },
+  { order: 14, code: 'UNDERGRAD_YEAR_2', stage: 'UNDERGRAD', age: '19-21' },
+  { order: 15, code: 'UNDERGRAD_YEAR_3', stage: 'UNDERGRAD', age: '20-22' },
+  { order: 16, code: 'UNDERGRAD_YEAR_4', stage: 'UNDERGRAD', age: '21-23' },
+  { order: 17, code: 'POSTGRAD_YEAR_1', stage: 'POSTGRAD', age: '22-25' },
+  { order: 18, code: 'POSTGRAD_YEAR_2', stage: 'POSTGRAD', age: '23-26' },
+  { order: 19, code: 'EARLY_PROFESSIONAL', stage: 'PROFESSIONAL', age: '24-28' },
+  { order: 20, code: 'MID_PROFESSIONAL', stage: 'PROFESSIONAL', age: '28-35' },
+  { order: 21, code: 'SENIOR_PROFESSIONAL', stage: 'PROFESSIONAL', age: '35+' },
 ];
 
+const PROFICIENCIES = [
+  { level: 1, label: 'Novice' },
+  { level: 2, label: 'Developing' },
+  { level: 3, label: 'Competent' },
+  { level: 4, label: 'Advanced' },
+  { level: 5, label: 'Expert' },
+];
+
+const PROFICIENCY_LEVELS = PROFICIENCIES.length;
+
+function getMaxScore() {
+  return GRADES.length * PROFICIENCY_LEVELS;
+}
+
 /**
- * Validate and normalize input score
+ * Validate input score
  * @param {number} score
  */
 function validateScore(score) {
@@ -28,77 +54,135 @@ function validateScore(score) {
   if (!Number.isInteger(score)) {
     throw new TypeError('Score must be an integer');
   }
-  if (score < 1 || score > 60) {
-    throw new RangeError('Score must be between 1 and 60 inclusive');
+  if (score < 1) {
+    throw new RangeError('Score must be >= 1');
+  }
+  if (score > getMaxScore()) {
+    throw new RangeError(`Score exceeds max difficulty of ${getMaxScore()}`);
   }
 }
 
 /**
- * Get grade (1..12) and proficiency string for a difficulty score (1..60)
- * @param {number} score - Difficulty score (1..60)
- * @returns {{ grade: number, proficiency: string }}
+ * Get grade and proficiency for a difficulty score
+ * @param {number} score
+ * @returns {{gradeOrder:number, gradeCode:string, stage:string, proficiencyLevel:number, proficiencyLabel:string, difficultyScore:number}}
  */
 function getGradeAndProficiency(score) {
   validateScore(score);
 
-  // grade 1 covers scores 1..5, grade 2 -> 6..10, ... grade 12 -> 56..60
-  const grade = Math.ceil(score / 5);
+  const gradeIndex = Math.floor((score - 1) / PROFICIENCY_LEVELS);
+  const proficiencyIndex = (score - 1) % PROFICIENCY_LEVELS;
 
-  // proficiency cycles every 5 values within a grade
-  const proficiencyIndex = (score - 1) % 5; // 0..4
+  if (gradeIndex > GRADES.length - 1) {
+    throw new RangeError('Score exceeds available grade registry');
+  }
+
+  const grade = GRADES[gradeIndex];
   const proficiency = PROFICIENCIES[proficiencyIndex];
 
-  return { grade, proficiency };
+  return {
+    gradeOrder: grade.order,
+    gradeCode: grade.code,
+    stage: grade.stage,
+    age: grade.age,
+    proficiencyLevel: proficiency.level,
+    proficiencyLabel: proficiency.label,
+    difficultyScore: score,
+  };
 }
 
 /**
- * Build a full mapping object for direct lookup if needed
- * { 1: { grade:1, proficiency:'Novice' }, ... }
+ * Convert grade code + proficiency label to difficulty score
+ * @param {string} gradeCode
+ * @param {string} proficiencyLabel
+ * @returns {number}
  */
+function getDifficultyScore(gradeCode, proficiencyLabel='Novice') {
+  if (typeof gradeCode !== 'string' || !gradeCode.trim()) {
+    throw new TypeError('gradeCode must be a non-empty string');
+  }
+  if (typeof proficiencyLabel !== 'string' || !proficiencyLabel.trim()) {
+    throw new TypeError('proficiencyLabel must be a non-empty string');
+  }
+
+  const grade = GRADES.find((item) => item.code === gradeCode);
+  if (!grade) {
+    throw new Error(`Invalid gradeCode. Must be one of: ${GRADES.map(item => item.code).join(', ')}`);
+  }
+
+  const normalizedLabel = proficiencyLabel.trim().toLowerCase();
+  const proficiency = PROFICIENCIES.find((item) => item.label.toLowerCase() === normalizedLabel);
+  if (!proficiency) {
+    throw new Error(`Invalid proficiencyLabel. Must be one of: ${PROFICIENCIES.map(item => item.label).join(', ')}`);
+  }
+
+  return ((grade.order - 1) * PROFICIENCY_LEVELS) + proficiency.level;
+}
+
+/**
+ * Get grade metadata by grade code
+ * @param {string} gradeCode
+ * @returns {{order:number, code:string, stage:string}}
+ */
+function getGradeByCode(gradeCode) {
+  if (typeof gradeCode !== 'string' || !gradeCode.trim()) {
+    throw new TypeError('gradeCode must be a non-empty string');
+  }
+
+  const grade = GRADES.find((item) => item.code === gradeCode);
+  if (!grade) {
+    throw new Error(`Invalid gradeCode. Must be one of: ${GRADES.map(item => item.code).join(', ')}`);
+  }
+
+  return grade;
+}
+
+/**
+ * Get the age range string for a given grade code.
+ *
+ * Accepts either a grade code string (e.g. 'GRADE_6', 'UNDERGRAD_YEAR_2')
+ * or a numeric grade order (1-21).
+ *
+ * @param {string|number} gradeCodeOrOrder - Grade code string or numeric order
+ * @returns {string} Age range string (e.g. '10-12'), or '18+' if not found
+ *
+ * @example
+ * GradingUtil.getAgeRangeForGrade('GRADE_6');        // '10-12'
+ * GradingUtil.getAgeRangeForGrade('UNDERGRAD_YEAR_1'); // '18-20'
+ * GradingUtil.getAgeRangeForGrade(6);               // '10-12'
+ */
+function getAgeRangeForGrade(gradeCodeOrOrder) {
+  if (gradeCodeOrOrder === null || gradeCodeOrOrder === undefined) {
+    return '18+';
+  }
+
+  let grade;
+  if (typeof gradeCodeOrOrder === 'number') {
+    grade = GRADES.find((g) => g.order === gradeCodeOrOrder);
+  } else {
+    grade = GRADES.find((g) => g.code === String(gradeCodeOrOrder).trim());
+  }
+
+  return grade ? grade.age : '18+';
+}
+
+
 function buildMapping() {
   const map = {};
-  for (let i = 1; i <= 60; i++) {
+  const maxScore = getMaxScore();
+  for (let i = 1; i <= maxScore; i++) {
     map[i] = getGradeAndProficiency(i);
   }
   return map;
 }
 
-/**
- * Convert grade and proficiency to difficulty score (1..60)
- * Reverse of getGradeAndProficiency
- * @param {number} grade - Grade level (1..12)
- * @param {string} proficiency - Proficiency level (Novice, Beginner, Intermediate, Advanced, Expert)
- * @returns {number} - Difficulty score (1..60)
- */
-function getDifficultyScore(grade, proficiency) {
-  // Validate grade
-  if (typeof grade !== 'number' || !Number.isInteger(grade)) {
-    throw new TypeError('Grade must be an integer');
-  }
-  if (grade < 1 || grade > 12) {
-    throw new RangeError('Grade must be between 1 and 12 inclusive');
-  }
-
-  // Normalize proficiency (case-insensitive)
-  const normalizedProficiency = proficiency.charAt(0).toUpperCase() + proficiency.slice(1).toLowerCase();
-  
-  // Find proficiency index
-  const proficiencyIndex = PROFICIENCIES.indexOf(normalizedProficiency);
-  if (proficiencyIndex === -1) {
-    throw new Error(`Invalid proficiency. Must be one of: ${PROFICIENCIES.join(', ')}`);
-  }
-
-  // Calculate difficulty score
-  // grade 1 starts at 1, grade 2 starts at 6, etc.
-  const baseScore = (grade - 1) * 5;
-  const score = baseScore + proficiencyIndex + 1;
-
-  return score;
-}
-
 module.exports = {
+  GRADES,
   PROFICIENCIES,
+  getMaxScore,
   getGradeAndProficiency,
+  getAgeRangeForGrade,
+  getGradeByCode,
   getDifficultyScore,
   buildMapping,
 };

@@ -483,11 +483,12 @@ module.exports = {
    * @returns {Promise<Object|null>} Latest answer snapshot or null
    */
   getLatestAttempt: async function(userId, problemId) {
-    return await AnswerSnapshot.findOne({
-      userId,
-      problemId,
-      submissionStatus: 'submitted',
-    }).sort('attemptNumber DESC');
+    const results = await AnswerSnapshot.find({
+      where: { userId, problemId, submissionStatus: 'submitted' },
+      sort: 'attemptNumber DESC',
+      limit: 1,
+    });
+    return results[0] || null;
   },
 
   /**

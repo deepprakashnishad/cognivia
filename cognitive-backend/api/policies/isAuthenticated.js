@@ -19,7 +19,6 @@
 const jwt = require('jsonwebtoken');
 
 module.exports = async function isAuthenticated(req, res, proceed) {
-  
   // Extract token from Authorization header
   const authHeader = req.headers.authorization;
   
@@ -45,10 +44,8 @@ module.exports = async function isAuthenticated(req, res, proceed) {
     }
 
     const decoded = jwt.verify(token, jwtSecret);
-
     // Fetch user from database
     const user = await AppUser.findOne({ id: decoded.userId });
-
     if (!user) {
       return res.status(401).json({
         error: 'Unauthorized',

@@ -8,6 +8,8 @@
  * https://sailsjs.com/anatomy/config/routes-js
  */
 
+const { policies } = require("./policies");
+
 module.exports.routes = {
 
   /***************************************************************************
@@ -49,37 +51,77 @@ module.exports.routes = {
   'POST /api/auth/login/oauth': 'AuthController.loginOAuth',
   
   // Protected routes (require authentication)
-  'GET /api/auth/me': { action: 'auth/me', policy: 'isAuthenticated' },
-  'POST /api/auth/logout': { action: 'auth/logout', policy: 'isAuthenticated' },
+  'GET /api/auth/me': { action: 'auth/me', policies: ['isAuthenticated'] },
+  'POST /api/auth/logout': { action: 'auth/logout', policies: ['isAuthenticated'] },
 
   //  ╔═╗╔╦╗╦ ╦╔╦╗╔═╗╔╗╔╔╦╗  ╔═╗╦═╗╔═╗╔═╗╦╦  ╔═╗
   //  ╚═╗ ║ ║ ║ ║║║╣ ║║║ ║   ╠═╝╠╦╝║ ║╠╣ ║║  ║╣ 
   //  ╚═╝ ╩ ╚═╝═╩╝╚═╝╝╚╝ ╩   ╩  ╩╚═╚═╝╚  ╩╩═╝╚═╝
 
   // Student profile management (protected - requires authentication)
-  'GET /api/student/profile': { controller: 'StudentController', action: 'getProfile', policy: 'isAuthenticated' },
-  'POST /api/student/profile': { controller: 'StudentController', action: 'createProfile', policy: 'isAuthenticated' },
-  'PUT /api/student/profile': { controller: 'StudentController', action: 'updateProfile', policy: 'isAuthenticated' },
-  'PATCH /api/student/profile/status': { controller: 'StudentController', action: 'updateStatus', policy: 'isAuthenticated' },
+  'GET /api/student/profile': { controller: 'StudentController', action: 'getProfile', policies: ['isAuthenticated'] },
+  'POST /api/student/profile': { controller: 'StudentController', action: 'createProfile', policies: ['isAuthenticated'] },
+  'PUT /api/student/profile': { controller: 'StudentController', action: 'updateProfile', policies: ['isAuthenticated'] },
+  'PATCH /api/student/profile/status': { controller: 'StudentController', action: 'updateStatus', policies: ['isAuthenticated'] },
 
   //  ╔═╗╦ ╦╔═╗╔═╗╔╦╗╦╔═╗╔╗╔  ╔╦╗╔═╗╔╗╔╔═╗╔═╗╔═╗╔╦╗╔═╗╔╗╔╔╦╗
   //  ║═╬╗║ ║║╣ ╚═╗ ║ ║║ ║║║║  ║║║╠═╣║║║╠═╣║ ╦║╣ ║║║║╣ ║║║ ║ 
   //  ╚═╝╚╚═╝╚═╝╚═╝ ╩ ╩╚═╝╝╚╝  ╩ ╩╩ ╩╝╚╝╩ ╩╚═╝╚═╝╩ ╩╚═╝╝╚╝ ╩ 
 
   // Question generation (protected - all authenticated users)
-  'POST /api/question/generate': { controller: 'QuestionController', action: 'generateQuestion', policy: 'isAuthenticated' },
+  'POST /api/question/generate': { controller: 'QuestionController', action: 'generateQuestion', policies: ['isAuthenticated'] },
 
   // Question manual creation (protected - educators and admins only)
-  'POST /api/question/create': { controller: 'QuestionController', action: 'createQuestion', policy: 'isAuthenticated' },
+  'POST /api/question/create': { controller: 'QuestionController', action: 'createQuestion', policies: ['isAuthenticated'] },
 
   // Question lifecycle management (protected - educators and admins only)
-  'POST /api/question/:id/activate': { controller: 'QuestionController', action: 'activateQuestion', policy: 'isAuthenticated' },
-  'POST /api/question/:id/deactivate': { controller: 'QuestionController', action: 'deactivateQuestion', policy: 'isAuthenticated' },
-  'PUT /api/question/:id': { controller: 'QuestionController', action: 'updateQuestion', policy: 'isAuthenticated' },
-  'DELETE /api/question/:id': { controller: 'QuestionController', action: 'deleteQuestion', policy: 'isAuthenticated' },
+  'POST /api/question/:id/activate': { controller: 'QuestionController', action: 'activateQuestion', policies: ['isAuthenticated'] },
+  'POST /api/question/:id/deactivate': { controller: 'QuestionController', action: 'deactivateQuestion', policies: ['isAuthenticated'] },
+  'PUT /api/question/:id': { controller: 'QuestionController', action: 'updateQuestion', policies: ['isAuthenticated'] },
+  'DELETE /api/question/:id': { controller: 'QuestionController', action: 'deleteQuestion', policies: ['isAuthenticated'] },
+
+  // Answer submission (protected - all authenticated users)
+  'POST /api/question/:id/attempt': { controller: 'QuestionController', action: 'submitAnswer', policies: ['isAuthenticated'] },
 
   // Question retrieval (protected - all authenticated users with visibility rules)
-  'GET /api/question/:id': { controller: 'QuestionController', action: 'getQuestion', policy: 'isAuthenticated' },
-  'GET /api/questions': { controller: 'QuestionController', action: 'listQuestions', policy: 'isAuthenticated' },
+  'GET /api/question/:id': { controller: 'QuestionController', action: 'getQuestion', policies: ['isAuthenticated'] },
+  'GET /api/questions': { controller: 'QuestionController', action: 'listQuestions' }, // Public - shows public questions, or all if authenticated
+
+  //  ╔╦╗╔═╗╔═╗╦╔═╗  ╔╦╗╔═╗╔╗╔╔═╗╔═╗╔═╗╔╦╗╔═╗╔╗╔╔╦╗
+  //   ║ ║ ║╠═╝║║     ║║║╠═╣║║║╠═╣║ ╦║╣ ║║║║╣ ║║║ ║ 
+  //   ╩ ╚═╝╩  ╩╚═╝  ╩ ╩╩ ╩╝╚╝╩ ╩╚═╝╚═╝╩ ╩╚═╝╝╚╝ ╩ 
+
+  // Topic listing and retrieval (protected - authenticated users)
+  'GET /api/topics': { controller: 'TopicController', action: 'list', policies: ['isAuthenticated'] },
+  'GET /api/topics/grade/:grade': { controller: 'TopicController', action: 'getByGrade', policies: ['isAuthenticated'] },
+  'GET /api/topics/:idOrSlug': { controller: 'TopicController', action: 'findOne', policies: ['isAuthenticated'] },
+  'GET /api/topics/:id/stats': { controller: 'TopicController', action: 'getStats', policies: ['isAuthenticated'] },
+
+  // Topic management (protected - admin only, TODO: add admin policy)
+  'POST /api/topics': { controller: 'TopicController', action: 'create', policies: ['isAuthenticated'] },
+  'PUT /api/topics/:id': { controller: 'TopicController', action: 'update', policies: ['isAuthenticated'] },
+  'DELETE /api/topics/:id': { controller: 'TopicController', action: 'delete', policies: ['isAuthenticated'] },
+
+  // Skill matrix retrieval (protected - authenticated users)
+  'GET /api/topics/:id/skills': { controller: 'TopicController', action: 'getSkillMatrix', policies: ['isAuthenticated'] },
+  'GET /api/topics/:id/skills/:grade': { controller: 'TopicController', action: 'getSkillMatrixByGrade', policies: ['isAuthenticated'] },
+  'GET /api/topics/:id/skills/:grade/prerequisites': { controller: 'TopicController', action: 'getPrerequisites', policies: ['isAuthenticated'] },
+
+  // Skill matrix management (protected - admin only, TODO: add admin policy)
+  'POST /api/topics/:id/skills': { controller: 'TopicController', action: 'createSkillMatrix', policies: ['isAuthenticated'] },
+  'PUT /api/topics/:id/skills/:grade': { controller: 'TopicController', action: 'updateSkillMatrix', policies: ['isAuthenticated'] },
+  'DELETE /api/topics/:id/skills/:grade': { controller: 'TopicController', action: 'deleteSkillMatrix', policies: ['isAuthenticated'] },
+
+  //  ╔╦╗╔═╗╔═╗  ╔╦╗╔═╗╔╗╔╔═╗╔═╗╔═╗╔╦╗╔═╗╔╗╔╔╦╗
+  //   ║ ╠═╣║ ╦  ║║║╠═╣║║║╠═╣║ ╦║╣ ║║║║╣ ║║║ ║ 
+  //   ╩ ╩ ╩╚═╝  ╩ ╩╩ ╩╝╚╝╩ ╩╚═╝╚═╝╩ ╩╚═╝╝╚╝ ╩ 
+
+  // Tag management (protected - authenticated users)
+  'POST /api/tags': { controller: 'TagController', action: 'create', policies: ['isAuthenticated'] },
+  'GET /api/tags/search': { controller: 'TagController', action: 'search', policies: ['isAuthenticated'] },
+  'GET /api/tags/category/:category': { controller: 'TagController', action: 'getByCategory', policies: ['isAuthenticated'] },
+  'GET /api/tags/stats': { controller: 'TagController', action: 'stats', policies: ['isAuthenticated'] },
+  'POST /api/tags/:id/increment': { controller: 'TagController', action: 'incrementUsage', policies: ['isAuthenticated'] },
+  'DELETE /api/tags/:id': { controller: 'TagController', action: 'destroy', policies: ['isAuthenticated'] },
 
 };

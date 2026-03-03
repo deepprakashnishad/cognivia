@@ -104,9 +104,9 @@ module.exports = {
     }
 
     // Fetch question
-    const question = await Question.findOne({ id: answerSnapshot.questionId });
+    const question = await Question.findOne({ id: answerSnapshot.problemId });
     if (!question) {
-      throw new Error(`Question not found: ${answerSnapshot.questionId}`);
+      throw new Error(`Question not found: ${answerSnapshot.problemId}`);
     }
 
     // Fetch assessment (if exists)
@@ -157,7 +157,7 @@ module.exports = {
    */
   _evaluateObjective: async function(context) {
     const { answerSnapshot, question } = context;
-    const studentAnswer = answerSnapshot.answer;
+    const studentAnswer = answerSnapshot.response.structuredAnswers;
     const correctAnswer = question.correctAnswer;
     
     let isCorrect = false;
@@ -288,70 +288,126 @@ module.exports = {
 
   /**
    * Evaluate subjective question (AI-grade)
-   * 
+   *
    * @private
    */
   _evaluateSubjective: async function(context) {
     const { answerSnapshot, question } = context;
-    
-    // Get assessment intent from question or use defaults
+
+    // ── 1. Resolve prompt version (uses template cache, no extra I/O) ────────
+    const PROMPT_TEMPLATE_NAME = 'response_evaluation_subjective';
+    const promptVersion = await aiService.getPromptVersion(PROMPT_TEMPLATE_NAME);
+
+    // ── 2. Build the prompt ──────────────────────────────────────────────────
     const assessmentIntent = question.assessmentIntent || this._getDefaultAssessmentIntent(question);
-    
-    // Build prompt variables
-    const promptVariables = this._buildSubjectiveEvaluationVariables({
+    const promptVariables  = this._buildSubjectiveEvaluationVariables({
       answerSnapshot,
       question,
-      assessmentIntent
+      assessmentIntent,
     });
-    
-    // Build prompt using aiService
+
     const startTime = Date.now();
-    const prompt = await aiService.buildPrompt('response_evaluation_subjective', promptVariables);
-    
-    // Call AI
+    const prompt    = await aiService.buildPrompt(PROMPT_TEMPLATE_NAME, promptVariables);
+
+    // ── 3. Call the LLM ──────────────────────────────────────────────────────
+    const modelName  = sails.config.custom.aiModel || 'gpt-4';
     const aiResponse = await aiService.callAI(prompt, {
-      model: sails.config.custom.aiModel || 'gpt-4',
+      model: modelName,
       temperature: 0.3,
       maxTokens: 2000,
-      responseFormat: { type: 'json_object' }
+      responseFormat: { type: 'json_object' },
     });
-    
+    sails.log.verbose('AI response for subjective evaluation:', aiResponse);
+
     const processingTime = Date.now() - startTime;
-    
-    // Parse AI response
-    let parsedResponse;
+
+    // ── 4. Parse the response ────────────────────────────────────────────────
+    // aiProvider returns the parsed object directly when responseFormat is
+    // json_object, but may also return { content: string|object } from some
+    // providers, or a raw string from others.
+    let parsedResponse  = null;
+    let parsingError    = null;
+
     try {
-      parsedResponse = typeof aiResponse.content === 'string' 
-        ? JSON.parse(aiResponse.content)
-        : aiResponse.content;
-    } catch (error) {
-      sails.log.error('Failed to parse AI response:', error);
-      throw new Error('AI returned invalid JSON response');
+      if (typeof aiResponse === 'string') {
+        parsedResponse = JSON.parse(aiResponse);
+      } else if (
+        aiResponse !== null &&
+        typeof aiResponse === 'object' &&
+        aiResponse.content !== undefined
+      ) {
+        parsedResponse = typeof aiResponse.content === 'string'
+          ? JSON.parse(aiResponse.content)
+          : aiResponse.content;
+      } else {
+        parsedResponse = aiResponse;
+      }
+
+      if (!parsedResponse || typeof parsedResponse !== 'object') {
+        throw new Error('AI returned empty or non-object response');
+      }
+    } catch (parseErr) {
+      parsingError = parseErr.message || String(parseErr);
+      sails.log.error('ResponseEvaluationService: failed to parse AI response:', parseErr);
     }
-    
-    const maxScore = question.points || 10;
-    const actualPoints = parsedResponse.actualPoints || (parsedResponse.finalScore / 100 * maxScore);
-    
-    return {
-      isCorrect: parsedResponse.isCorrect,
-      score: actualPoints,
-      maxScore,
-      percentageScore: maxScore > 0 ? actualPoints / maxScore : 0,
-      justification: parsedResponse.overallJustification,
-      feedback: parsedResponse.feedback,
-      rubricScores: {
-        content: parsedResponse.contentEvaluation,
-        communication: parsedResponse.communicationEvaluation
+
+    // ── 5. Fire-and-forget audit log ─────────────────────────────────────────
+    // Intentionally NOT awaited — logging must never block or crash evaluation.
+    AiEvaluationLogService.log({
+      attemptId:           answerSnapshot.id,
+      studentId:           answerSnapshot.userId,
+      questionId:          question.id,
+      difficultyScore:     question.difficultyLevel ?? null,
+      resolvedConstraints: question.resolvedConstraints ?? null,
+      promptVersion,
+      modelName,
+      inputPayload: {
+        question: {
+          id:               question.id,
+          type:             question.type,
+          problemStatement: question.problemStatement || question.description,
+          correctAnswer:    question.correctAnswer,
+          points:           question.points,
+          difficultyLevel:  question.difficultyLevel,
+          assessmentIntent: question.assessmentIntent || null,
+        },
+        studentAnswer: answerSnapshot.response?.structuredAnswers,
       },
-      contentEvaluation: parsedResponse.contentEvaluation,
+      aiRawResponse:    aiResponse,
+      parsedEvaluation: parsedResponse,
+      parsingError,
+    });
+
+    // ── 6. Fail fast if parsing failed (AFTER the log has been fired) ────────
+    if (parsingError) {
+      throw new Error(`AI returned invalid JSON response: ${parsingError}`);
+    }
+
+    // ── 7. Build and return the evaluation result ────────────────────────────
+    const maxScore    = question.points || 10;
+    const actualPoints = parsedResponse.actualPoints || (parsedResponse.finalScore / 100 * maxScore);
+
+    return {
+      isCorrect:        parsedResponse.isCorrect,
+      score:            actualPoints,
+      maxScore,
+      percentageScore:  maxScore > 0 ? actualPoints / maxScore : 0,
+      justification:    parsedResponse.overallJustification,
+      feedback:         parsedResponse.feedback,
+      rubricScores: {
+        content:        parsedResponse.contentEvaluation,
+        communication:  parsedResponse.communicationEvaluation,
+      },
+      contentEvaluation:       parsedResponse.contentEvaluation,
       communicationEvaluation: parsedResponse.communicationEvaluation,
-      strengths: parsedResponse.strengths,
-      areasForImprovement: parsedResponse.areasForImprovement,
+      strengths:               parsedResponse.strengths,
+      areasForImprovement:     parsedResponse.areasForImprovement,
       aiMetadata: {
         processingTimeMs: processingTime,
-        tokensUsed: aiResponse.usage?.total_tokens || 0,
-        model: aiResponse.model || sails.config.custom.aiModel
-      }
+        tokensUsed:       aiResponse?.usage?.total_tokens || 0,
+        model:            aiResponse?.model || modelName,
+        promptVersion,
+      },
     };
   },
 
@@ -382,9 +438,9 @@ module.exports = {
     const misconceptions = assessmentIntent.contentCriteria?.commonMisconceptions || [];
     
     // Format student response
-    const studentResponse = typeof answerSnapshot.answer === 'string'
-      ? answerSnapshot.answer
-      : JSON.stringify(answerSnapshot.answer, null, 2);
+    const studentResponse = typeof answerSnapshot.response?.structuredAnswers === 'string'
+      ? answerSnapshot.response.structuredAnswers
+      : JSON.stringify(answerSnapshot.response?.structuredAnswers, null, 2);
     
     // Format correct answer
     const correctAnswer = typeof question.correctAnswer === 'string'
@@ -392,9 +448,9 @@ module.exports = {
       : JSON.stringify(question.correctAnswer, null, 2);
     
     // Format conversation
-    const conversationHistory = answerSnapshot.clarificationInteractions && 
-                                answerSnapshot.clarificationInteractions.length > 0
-      ? JSON.stringify(answerSnapshot.clarificationInteractions, null, 2)
+    const conversationHistory = answerSnapshot.response?.clarificationInteractions &&
+                                answerSnapshot.response.clarificationInteractions.length > 0
+      ? JSON.stringify(answerSnapshot.response.clarificationInteractions, null, 2)
       : 'No conversation';
     
     // Format question options
@@ -468,7 +524,7 @@ module.exports = {
     // Build evaluation data
     const evaluationData = {
       answerSnapshotId: answerSnapshot.id,
-      userId: answerSnapshot.studentId,
+      userId: answerSnapshot.userId,
       problemId: question.id,
       assessmentId: answerSnapshot.assessmentId || null,
       

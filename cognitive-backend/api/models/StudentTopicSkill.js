@@ -205,6 +205,39 @@ module.exports = {
     },
 
     /**
+     * Cognitive difficulty score (float, 1 – grading.getMaxScore())
+     *
+     * Unified cognitive difficulty score on the full grade × proficiency
+     * continuum defined by grading.js:
+     *   1.0  = GRADE_1 / Novice
+     *   105.0 = SENIOR_PROFESSIONAL / Expert  (getMaxScore(), never hardcoded)
+     *
+     * Updated EXCLUSIVELY by AdaptiveSkillUpdateService via convergence math,
+     * driven by ThinkingProfileSnapshot.signalSet maturity signals.
+     * Learning rate: 0.20 (domain skill layer).
+     *
+     * STRICT SEPARATION GUARANTEE:
+     * ┌─────────────────────────────────────────────────────────────────┐
+     * │  cognitiveDifficultyScore   tracks HOW the student thinks.      │
+     * │  currentDifficultyLevel     tracks HOW CORRECT the student is.  │
+     * │                                                                 │
+     * │  AdaptiveSkillUpdateService MUST NOT touch:                     │
+     * │    currentDifficultyLevel, masteryPercentage, skillLevel,       │
+     * │    streakData, evidenceWindow, or any other correctness field.  │
+     * │                                                                 │
+     * │  StudentTopicSkill.updateFromEvidence MUST NOT touch:           │
+     * │    cognitiveDifficultyScore.                                    │
+     * └─────────────────────────────────────────────────────────────────┘
+     *
+     * Null until the student's first ThinkingProfileSnapshot is processed.
+     */
+    cognitiveDifficultyScore: {
+      type: 'number',
+      allowNull: true,
+      columnName: 'cognitive_difficulty_score',
+    },
+
+    /**
      * Readiness for next skill level
      * 
      * Indicates if student is ready to progress:
@@ -379,7 +412,7 @@ module.exports = {
 
     // Calculate confidence band from score
     if (values.confidenceScore !== undefined) {
-      values.confidenceBand = this._calculateConfidenceBand(values.confidenceScore);
+      values.confidenceBand = StudentTopicSkill._calculateConfidenceBand(values.confidenceScore);
     }
 
     return proceed();
@@ -391,7 +424,7 @@ module.exports = {
 
     // Update confidence band if score changed
     if (valuesToSet.confidenceScore !== undefined) {
-      valuesToSet.confidenceBand = this._calculateConfidenceBand(valuesToSet.confidenceScore);
+      valuesToSet.confidenceBand = StudentTopicSkill._calculateConfidenceBand(valuesToSet.confidenceScore);
     }
 
     return proceed();

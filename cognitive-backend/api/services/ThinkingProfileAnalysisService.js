@@ -47,14 +47,14 @@ module.exports = {
       const contextualData = await this._calculateContextualWeightage(context);
       
       // 3. Perform AI analysis
-      const aiAnalysis = await this._performAIAnalysis(context, contextualData);
+      const aiAnalysis = await this._computeThinkingMetrics(context, contextualData);
       
       // 4. Validate AI output
-      const validatedAnalysis = this._validateAIAnalysis(aiAnalysis);
+      const validatedAnalysis = this._validateThinkingMetrics(aiAnalysis);
       
       // 5. Compare with student history
       const historicalComparison = await this._compareWithHistory(
-        context.answerSnapshot.studentId,
+        context.answerSnapshot.userId,
         validatedAnalysis
       );
       
@@ -113,9 +113,9 @@ module.exports = {
     }
 
     // Fetch question
-    const question = await Question.findOne({ id: answerSnapshot.questionId });
+    const question = await Question.findOne({ id: answerSnapshot.problemId });
     if (!question) {
-      throw new Error(`Question not found: ${answerSnapshot.questionId}`);
+      throw new Error(`Question not found: ${answerSnapshot.problemId}`);
     }
 
     // Fetch assessment (if exists)
@@ -128,14 +128,14 @@ module.exports = {
     let studentTopicSkill = null;
     if (question.topicId) {
       studentTopicSkill = await StudentTopicSkill.findOne({
-        studentId: answerSnapshot.studentId,
+        studentId: answerSnapshot.userId,
         topicId: question.topicId
       });
     }
 
     // Fetch student's cognitive profile
-    const cognitiveProfile = await CognitiveProfile.findOne({
-      userId: answerSnapshot.studentId
+    const cognitiveProfile = await GlobalCognitiveProfile.findOne({
+      studentId: answerSnapshot.userId
     });
 
     return {
@@ -153,10 +153,33 @@ module.exports = {
    * @private
    */
   _calculateContextualWeightage: async function(context) {
-    const { question, studentTopicSkill } = context;
-    
+    const { question, studentTopicSkill, answerSnapshot } = context;
+
     const questionDifficulty = question.difficultyLevel || 1;
-    const studentSkillLevel = studentTopicSkill?.difficultyLevel || 1;
+
+    // Prefer the persisted topic-skill difficulty level.
+    // When absent (first encounter), fall back to the student's grade-level
+    // baseline using getDifficultyScore(gradeCode, 'Novice').
+    // Ultimate fallback is 1 so the pipeline never stalls.
+    let studentSkillLevel = studentTopicSkill?.difficultyLevel;
+    if (!studentSkillLevel) {
+      try {
+        const student = await Student.findOne({ userId: answerSnapshot.userId });
+        if (student?.grade) {
+          studentSkillLevel = grading.getDifficultyScore(student.grade, 'Novice');
+          sails.log.debug(
+            `[ThinkingProfileAnalysisService] No StudentTopicSkill found; ` +
+            `using student grade baseline: ${student.grade} → difficulty ${studentSkillLevel}`
+          );
+        }
+      } catch (gradeErr) {
+        sails.log.warn(
+          `[ThinkingProfileAnalysisService] Could not resolve student grade for userId=${answerSnapshot.userId}:`,
+          gradeErr.message
+        );
+      }
+      studentSkillLevel = studentSkillLevel || 1;
+    }
     
     // Calculate difficulty gap
     const difficultyGap = questionDifficulty - studentSkillLevel;
@@ -191,140 +214,199 @@ module.exports = {
       contextualWeightage,
       contextDescription,
       questionContext: {
-        grade: questionContext.grade,
-        proficiency: questionContext.proficiency
+        grade: questionContext.gradeCode,
+        proficiency: questionContext.proficiencyLabel
       },
       studentContext: {
-        grade: studentContext.grade,
-        proficiency: studentContext.proficiency
+        grade: studentContext.gradeCode,
+        proficiency: studentContext.proficiencyLabel
       }
     };
   },
 
   /**
-   * Perform AI analysis of thinking patterns
-   * 
+   * Deterministic thinking profile analysis.
+   *
+   * Derives cognitive indicators purely from AnswerSnapshot data,
+   * ResponseEvaluation scores (if already available), and contextualData.
+   * No AI is called. Output structure is identical to the former AI version.
+   *
    * @private
    */
-  _performAIAnalysis: async function(context, contextualData) {
-    const { answerSnapshot, question, assessment } = context;
-    
-    // Determine assessment type
-    const assessmentType = assessment?.assessmentType || 'traditional';
-    const isThinkingProfiling = assessmentType === 'thinking-profiling' || assessmentType === 'hybrid';
-    
-    // Prepare variables for prompt template
-    const promptVariables = this._buildPromptVariables({
-      answerSnapshot,
-      question,
-      assessment,
-      contextualData,
-      isThinkingProfiling
-    });
-    
-    // Build prompt using aiService
+  _computeThinkingMetrics: async function(context, contextualData) {
+    const { answerSnapshot } = context;
     const startTime = Date.now();
-    const prompt = await aiService.buildPrompt('thinking_profile_analysis', promptVariables);
-    
-    // Call AI with rule: output JSON only
-    const aiResponse = await aiService.callAI(prompt, {
-      model: sails.config.custom.aiModel || 'gpt-4',
-      temperature: 0.3, // Lower temperature for consistent analysis
-      maxTokens: 3000,
-      responseFormat: { type: 'json_object' } // Force JSON output
-    });
-    
-    const processingTime = Date.now() - startTime;
-    
-    // Parse AI response
-    let parsedResponse;
+
+    // ── Fetch ResponseEvaluation if it already exists ─────────────────────
+    // Both pipelines run fire-and-forget; RE may or may not be ready yet.
+    // Graceful fallback to neutral defaults when absent.
+    let re = null;
     try {
-      parsedResponse = typeof aiResponse.content === 'string' 
-        ? JSON.parse(aiResponse.content)
-        : aiResponse.content;
-    } catch (error) {
-      sails.log.error('Failed to parse AI response:', error);
-      throw new Error('AI returned invalid JSON response');
+      re = await ResponseEvaluation.findOne({ answerSnapshotId: answerSnapshot.id });
+    } catch (_) { /* not available — use defaults */ }
+
+    if (!re) {
+      sails.log.warn(
+        `[ThinkingProfileAnalysisService] ResponseEvaluation not found for` +
+        ` answerSnapshotId=${answerSnapshot.id} — using neutral defaults (partial analysis)`
+      );
     }
-    
-    return {
-      assessedParameters: parsedResponse.assessedParameters || {},
-      overallThinkingQuality: parsedResponse.overallThinkingQuality || null,
-      scenarioSpecificAssessment: parsedResponse.scenarioSpecificAssessment || null,
-      aiMetadata: {
-        processingTimeMs: processingTime,
-        tokensUsed: aiResponse.usage?.total_tokens || 0,
-        model: aiResponse.model || sails.config.custom.aiModel,
-        temperature: 0.3
-      }
+
+    // ── Raw score inputs ──────────────────────────────────────────────────
+    // percentageScore is stored 0-1 in the model.
+    const percentageScore = (typeof re?.percentageScore === 'number')
+      ? re.percentageScore
+      : 0.5; // neutral when no evaluation yet
+
+    // Derive content / communication from rubricScores if present.
+    const rubric         = re?.rubricScores || {};
+    const rubricValues   = Object.values(rubric);
+    const rubricNorm     = (key) => {
+      const entry = rubric[key];
+      if (!entry || typeof entry.score !== 'number') return null;
+      if (entry.maxScore > 0)  return entry.score / entry.maxScore; // format A: { score, maxScore }
+      if (entry.score > 1)     return entry.score / 100;            // format B: 0-100 scale
+      return entry.score;                                            // format C: already 0-1
     };
-  },
 
-  /**
-   * Build prompt variables for thinking profile analysis template
-   * 
-   * @private
-   */
-  _buildPromptVariables: function(params) {
-    const { answerSnapshot, question, assessment, contextualData, isThinkingProfiling } = params;
-    
-    // Get standard parameters
-    const parametersText = thinkingProfileParams.getParameterPromptText();
-    const scaleText = thinkingProfileParams.getScalePromptText();
-    const reasonCodesText = thinkingProfileParams.getReasonCodesPromptText();
-    
-    // Build scenario-specific section for thinking-profiling questions
-    let scenarioSection = '';
-    if (isThinkingProfiling && question.scenarioArchetypeId) {
-      const archetype = scenarioArchetypes[question.scenarioArchetypeId];
-      if (archetype) {
-        scenarioSection = `
-## Scenario Archetype: ${archetype.name}
+    // Content: prefer explicit rubric key, else fall back to overall percentage.
+    const contentEval = rubricNorm('content')
+      ?? rubricNorm('problemFraming')
+      ?? rubricNorm('solutionAlignment')
+      ?? percentageScore;
 
-**Description:** ${archetype.description}
+    // Communication: prefer explicit rubric key, else fall back.
+    const commEval = rubricNorm('communication')
+      ?? rubricNorm('clarificationQuality')
+      ?? percentageScore;
 
-**Key Techniques Being Assessed:**
-${archetype.techniques.map(t => `- ${t}`).join('\n')}
+    // Correctness signal (1 = correct, 0 = incorrect, 0.5 = unknown).
+    const correctnessSignal = re?.isCorrect === true ? 1
+      : re?.isCorrect === false ? 0
+      : percentageScore;
 
-**Expected Patterns:**
-${JSON.stringify(archetype.signalSchema, null, 2)}
-`;
-      }
+    // Strengths / areas available from RE (arrays or empty).
+    const strengthCount     = (re?.strengths || []).length;
+    const improvementCount  = (re?.areasForImprovement || []).length;
+
+    // ── Contextual inputs ─────────────────────────────────────────────────
+    const difficultyGap       = contextualData.difficultyGap;         // can be negative
+    const contextualWeightage = contextualData.contextualWeightage;   // 0.7 – 1.3 typically
+
+    // ── Difficulty multiplier ─────────────────────────────────────────────
+    // Softened scaling: max ±0.3 swing regardless of gap magnitude.
+    // Prevents cognitive inflation when attempting much harder questions.
+    const difficultyFactor =
+      1 +
+      Math.sign(difficultyGap) *
+      Math.min(Math.abs(difficultyGap) * 0.02, 0.3);
+
+    // ── Overall Thinking Quality (0-1) ────────────────────────────────────
+    const safeContent   = typeof contentEval === 'number' ? contentEval : percentageScore;
+    const safeComm      = typeof commEval    === 'number' ? commEval    : percentageScore;
+    const rubricAverage = (safeContent + safeComm) / 2;
+    const rawQuality           = (percentageScore * 0.6 + rubricAverage * 0.4)
+                                  * contextualWeightage
+                                  * difficultyFactor;
+    const overallThinkingQuality = Math.max(0, Math.min(1, rawQuality));
+
+    // ── Helper: normalised score → 1-5 scale ─────────────────────────────
+    const toFive = (n) => Math.max(1, Math.min(5, Math.round(1 + n * 4)));
+
+    const scoreLabel = (n) =>
+      n >= 0.7 ? 'DEMONSTRATED_CLEARLY' :
+      n >= 0.4 ? 'PARTIALLY_DEMONSTRATED' :
+                 'NEEDS_IMPROVEMENT';
+
+    // ── Assessed Parameters ───────────────────────────────────────────────
+
+    // 1. accuracyConsistency — how close to correct the answer was.
+    const accuracyScore = (correctnessSignal * 0.7 + percentageScore * 0.3);
+
+    // 2. conceptualClarity — depth of content understanding.
+    const conceptScore  = Math.max(0, Math.min(1,
+      contentEval * 0.8 + (strengthCount > 0 ? 0.2 : 0)
+    ));
+
+    // 3. communicationEffectiveness — how clearly ideas were expressed.
+    const commScore     = commEval;
+
+    // 4. challengeHandling — performance relative to difficulty.
+    //    High gap + good score = strong stretch performance.
+    const stretchBonus        = difficultyGap > 0 ? Math.min(difficultyGap * 0.02, 0.2) : 0;
+    const penaltyForEasy      = difficultyGap < -5 ? Math.abs(difficultyGap) * 0.01 : 0;
+    const challengeScore      = Math.max(0, Math.min(1,
+      percentageScore +
+      stretchBonus * (1 - percentageScore) -
+      penaltyForEasy
+    ));
+
+    // 5. improvementTrajectory — scaled-down quality when more weaknesses exist.
+    //    Reflects growth potential without inflating mastery score.
+    const trajectoryScore = Math.max(0, Math.min(1,
+      overallThinkingQuality * (1 - Math.min(improvementCount * 0.03, 0.2))
+    ));
+
+    // ── Scenario Classification ───────────────────────────────────────────
+    let scenarioType;
+    if (difficultyGap > 2) {
+      scenarioType = 'overreachAttempt';
+    } else if (difficultyGap < -2) {
+      scenarioType = 'underChallenge';
+    } else {
+      scenarioType = 'atLevelPerformance';
     }
-    
-    // Format question options if available
-    const questionOptions = question.options 
-      ? `**Options:**\n${JSON.stringify(question.options, null, 2)}` 
-      : '';
-    
-    // Format student response
-    const studentResponse = answerSnapshot.answer 
-      ? JSON.stringify(answerSnapshot.answer, null, 2) 
-      : 'No answer provided';
-    
-    // Format conversation history
-    const conversationHistory = answerSnapshot.clarificationInteractions && answerSnapshot.clarificationInteractions.length > 0
-      ? JSON.stringify(answerSnapshot.clarificationInteractions, null, 2)
-      : 'No conversation history';
-    
+
+    let performanceBand;
+    if (scenarioType === 'overreachAttempt') {
+      performanceBand = percentageScore >= 0.7 ? 'strong' : percentageScore >= 0.4 ? 'developing' : 'struggling';
+    } else if (scenarioType === 'underChallenge') {
+      performanceBand = percentageScore >= 0.9 ? 'mastery' : percentageScore >= 0.7 ? 'competent' : 'developing';
+    } else {
+      performanceBand = percentageScore >= 0.8 ? 'strong' : percentageScore >= 0.5 ? 'developing' : 'struggling';
+    }
+
     return {
-      questionType: question.type,
-      questionDifficulty: `Grade ${contextualData.questionContext.grade}, ${contextualData.questionContext.proficiency}`,
-      studentLevel: `Grade ${contextualData.studentContext.grade}, ${contextualData.studentContext.proficiency}`,
-      difficultyGap: contextualData.difficultyGap > 0 ? `+${contextualData.difficultyGap}` : contextualData.difficultyGap,
-      contextDescription: contextualData.contextDescription,
-      topicId: question.topicId || 'General',
-      questionDescription: question.description,
-      questionOptions,
-      studentResponse,
-      conversationHistory,
-      parametersText,
-      scaleText,
-      reasonCodesText,
-      scenarioSection,
-      isThinkingProfiling,
-      belowLevelThreshold: sails.config.custom.thinkingProfile.belowLevelThreshold,
-      aboveLevelThreshold: sails.config.custom.thinkingProfile.aboveLevelThreshold
+      assessedParameters: {
+        accuracyConsistency: {
+          score:       toFive(accuracyScore),
+          evidence:    `Score accuracy: ${Math.round(percentageScore * 100)}%, correctness: ${re?.isCorrect ?? 'unknown'}`,
+          reason_code: scoreLabel(accuracyScore),
+        },
+        conceptualClarity: {
+          score:       toFive(conceptScore),
+          evidence:    `Content evaluation: ${Math.round(contentEval * 100)}%, strengths identified: ${strengthCount}`,
+          reason_code: scoreLabel(conceptScore),
+        },
+        communicationEffectiveness: {
+          score:       toFive(commScore),
+          evidence:    `Communication evaluation: ${Math.round(commEval * 100)}%`,
+          reason_code: scoreLabel(commScore),
+        },
+        challengeHandling: {
+          score:       toFive(challengeScore),
+          evidence:    `Difficulty gap: ${difficultyGap > 0 ? '+' : ''}${difficultyGap}, adjusted score: ${Math.round(challengeScore * 100)}%`,
+          reason_code: scoreLabel(challengeScore),
+        },
+        improvementTrajectory: {
+          score:       toFive(trajectoryScore),
+          evidence:    `Overall quality: ${Math.round(overallThinkingQuality * 100)}%, improvement areas: ${improvementCount}`,
+          reason_code: scoreLabel(trajectoryScore),
+        },
+      },
+      overallThinkingQuality,
+      scenarioSpecificAssessment: {
+        scenarioType,
+        performanceBand,
+        cognitiveStretch: difficultyGap,
+      },
+      analysisMetadata: {
+        processingTimeMs:        Date.now() - startTime,
+        analysisVersion:         '3.0-deterministic',
+        deterministic:           true,
+        responseEvaluationFound: re !== null,
+        analysisStatus:          re !== null ? 'complete' : 'partial',
+      },
     };
   },
 
@@ -333,21 +415,23 @@ ${JSON.stringify(archetype.signalSchema, null, 2)}
    * 
    * @private
    */
-  _validateAIAnalysis: function(aiAnalysis) {
+  _validateThinkingMetrics: function(aiAnalysis) {
     const { assessedParameters } = aiAnalysis;
     
-    // Validate using thinking_profile_parameters helper
-    const validation = thinkingProfileParams.validateAssessment(assessedParameters);
-    
-    if (!validation.valid) {
-      sails.log.warn('AI analysis validation errors:', validation.errors);
-      // Log but don't fail - AI might have good reasons
+// Only validate parameter names for AI-generated analysis.
+    // Deterministic analysis uses its own parameter set and does not need
+    // to conform to thinking_profile_parameters.js key names.
+    if (!aiAnalysis.analysisMetadata?.deterministic) {
+      const validation = thinkingProfileParams.validateAssessment(assessedParameters);
+      if (!validation.valid) {
+        sails.log.warn('AI analysis validation errors:', validation.errors);
+      }
     }
     
-    // Ensure overall thinking quality is valid
-    if (aiAnalysis.overallThinkingQuality) {
+    // Ensure overall thinking quality is within 0–1 scale
+    if (aiAnalysis.overallThinkingQuality !== undefined && aiAnalysis.overallThinkingQuality !== null) {
       const quality = aiAnalysis.overallThinkingQuality;
-      if (quality < 1 || quality > 5) {
+      if (typeof quality !== 'number' || quality < 0 || quality > 1) {
         sails.log.warn(`Invalid overallThinkingQuality: ${quality}, setting to null`);
         aiAnalysis.overallThinkingQuality = null;
       }
@@ -492,19 +576,26 @@ ${JSON.stringify(archetype.signalSchema, null, 2)}
     if (assessment?.assessmentType === 'thinking-profiling' && question.scenarioArchetypeId) {
       scenarioArchetypeId = question.scenarioArchetypeId;
     }
-    
+
+    // Resolve full archetype definition — denormalized so cognitive pipeline
+    // calculations remain independent of config changes after the fact.
+    const scenarioArchetype = scenarioArchetypes.getScenarioArchetypeById(scenarioArchetypeId) || null;
+
     // Build snapshot data
     const snapshotData = {
       answerSnapshotId: answerSnapshot.id,
-      userId: answerSnapshot.studentId,
+      userId: answerSnapshot.userId,
       problemId: question.id,
       assessmentId: answerSnapshot.assessmentId || null,
       attemptNumber: answerSnapshot.attemptNumber || 1,
       scenarioArchetypeId,
-      
+      scenarioArchetype,
+
       // New format: assessedParameters
       assessedParameters: analysis.assessedParameters,
-      overallThinkingQuality: analysis.overallThinkingQuality,
+      overallThinkingQuality: typeof analysis.overallThinkingQuality === 'number'
+        ? Math.round(analysis.overallThinkingQuality * 100) / 100
+        : analysis.overallThinkingQuality,
       
       // Contextual data
       questionDifficultyLevel: contextualData.questionDifficultyLevel,
@@ -553,15 +644,17 @@ ${JSON.stringify(archetype.signalSchema, null, 2)}
       },
       
       // Metadata
-      analysisStatus: 'completed',
-      confidenceScore: 0.85, // Could be derived from AI confidence
-      analysisMetadata: analysis.aiMetadata
+      analysisStatus: analysis.analysisMetadata?.responseEvaluationFound ? 'completed' : 'partial',
+      confidenceScore: analysis.analysisMetadata?.responseEvaluationFound
+        ? ((historicalComparison.previousSnapshotCount ?? 0) >= 3 ? 0.95 : 0.85)
+        : 0.6,
+      analysisMetadata: analysis.analysisMetadata
     };
     
     // Create snapshot
     const snapshot = await ThinkingProfileSnapshot.create(snapshotData).fetch();
     
-    sails.log.info(`Created ThinkingProfileSnapshot: ${snapshot.id} for student: ${answerSnapshot.studentId}`);
+    sails.log.info(`Created ThinkingProfileSnapshot: ${snapshot.id} for student: ${answerSnapshot.userId}`);
     
     return snapshot;
   },

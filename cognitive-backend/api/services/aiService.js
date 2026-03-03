@@ -23,10 +23,15 @@
 const axios = require('axios');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 
 // Simple in-memory cache
 const promptCache = new Map();
 const CACHE_TTL = 1000 * 60 * 60; // 1 hour
+
+// Process-lifetime guard: tracks (name@version) pairs already verified this run.
+// Avoids a DB round-trip on every AI call after the first.
+const _verifiedPromptVersions = new Set();
 
 module.exports = {
 
@@ -52,7 +57,10 @@ module.exports = {
     try {
       // Load template
       const template = await this._loadTemplate(templateName);
-      
+
+      // Guard: register new version or detect stale content before any AI call
+      await this._ensurePromptVersionRegistered(template);
+
       // Validate variables
       this.validatePromptVariables(template, variables);
       
@@ -272,9 +280,137 @@ module.exports = {
     return Math.ceil(prompt.length / 4);
   },
 
+  /**
+   * Get a versioned identifier for a prompt template.
+   *
+   * Returns `<name>_<version>` (e.g. `response_evaluation_subjective_1.0`).
+   * Leverages the existing template cache so there is no extra I/O on
+   * repeated calls.
+   *
+   * This value must be stored in audit logs and incremented manually in the
+   * prompt JSON file whenever the evaluation prompt changes.
+   *
+   * @param {String} templateName - Name of the prompt template file (without .json)
+   * @returns {Promise<String>} - Versioned prompt identifier
+   *
+   * @example
+   * const version = await aiService.getPromptVersion('response_evaluation_subjective');
+   * // → 'response_evaluation_subjective_1.0'
+   */
+  getPromptVersion: async function(templateName) {
+    const template = await this._loadTemplate(templateName);
+    const name    = template.name    || templateName;
+    const version = template.version || 'unknown';
+    return `${name}_${version}`;
+  },
+
   // ========================================================================
   // PRIVATE METHODS
   // ========================================================================
+
+  /**
+   * Ensure the prompt template version is registered in the database.
+   *
+   * Rules:
+   *   • name + version NOT in DB  →  create a new PromptVersion record.
+   *   • name + version already in DB, hash matches  →  no-op (fast path via
+   *     in-memory Set after the first verification per server process).
+   *   • name + version already in DB, hash MISMATCH  →  throw a hard error.
+   *     The developer must increment "version" in the prompt JSON file before
+   *     any AI call can proceed.
+   *
+   * The functional hash covers `template` (the prompt body) and `variables`
+   * (which control defaults and validation).  Fields like `description` and
+   * `author` are informational and do not trigger a version-bump requirement.
+   *
+   * Concurrency: a thin in-memory Set (_verifiedPromptVersions) prevents
+   * redundant DB hits within the same server process.  A try/catch on the
+   * create call handles the rare concurrent-first-start race gracefully.
+   *
+   * @param {Object} template - Parsed prompt template object
+   * @throws {Error} If content has changed without a version bump
+   * @private
+   */
+  _ensurePromptVersionRegistered: async function(template) {
+    const name    = template.name;
+    const version = template.version;
+
+    if (!name || !version) {
+      throw new Error(
+        `Prompt template is missing required fields 'name' or 'version'. ` +
+        `Please add them to the prompt JSON file.`
+      );
+    }
+
+    const cacheKey = `${name}@${version}`;
+
+    // Fast path: already verified during this server process lifetime
+    if (_verifiedPromptVersions.has(cacheKey)) {
+      return;
+    }
+
+    // Compute hash over the parts that affect what the LLM receives
+    const functionalContent = JSON.stringify({
+      template:  template.template,
+      variables: template.variables || {},
+    });
+    const hash = crypto.createHash('sha256').update(functionalContent).digest('hex');
+
+    // DB lookup
+    const existing = await PromptVersion.findOne({ name, version });
+
+    if (existing) {
+      // Same name+version found — verify content hasn't drifted without a bump
+      if (existing.templateHash !== hash) {
+        throw new Error(
+          `[PromptVersion] Prompt '${name}' content has been modified but version ` +
+          `'${version}' has not been updated.\n` +
+          `Stored hash : ${existing.templateHash}\n` +
+          `Current hash: ${hash}\n` +
+          `→ Please increment "version" in api/prompts/${name}.json before proceeding.`
+        );
+      }
+
+      // Content matches — mark as verified and return
+      _verifiedPromptVersions.add(cacheKey);
+      return;
+    }
+
+    // New (name, version) pair — register it
+    try {
+      await PromptVersion.create({
+        name,
+        version,
+        templateHash:    hash,
+        templateContent: template,
+        description:     template.description || null,
+        author:          template.author      || null,
+        registeredAt:    new Date().toISOString(),
+      });
+
+      sails.log.info(`[PromptVersion] Registered new prompt version: ${name} v${version}`);
+
+    } catch (createErr) {
+      // Another process may have created the record concurrently — re-check
+      const raceCheck = await PromptVersion.findOne({ name, version });
+      if (!raceCheck) {
+        // Genuine DB error — propagate
+        throw createErr;
+      }
+      // Record now exists; verify hash (same logic as the `existing` branch above)
+      if (raceCheck.templateHash !== hash) {
+        throw new Error(
+          `[PromptVersion] Prompt '${name}' content has been modified but version ` +
+          `'${version}' has not been updated.\n` +
+          `Stored hash : ${raceCheck.templateHash}\n` +
+          `Current hash: ${hash}\n` +
+          `→ Please increment "version" in api/prompts/${name}.json before proceeding.`
+        );
+      }
+    }
+
+    _verifiedPromptVersions.add(cacheKey);
+  },
 
   /**
    * Load a prompt template from file
@@ -347,8 +483,8 @@ module.exports = {
     // String format: "line 1\nline 2\nline 3"
     let result = Array.isArray(template) ? template.join('\n') : template;
     
-    // Pattern to match {variable} or {{variable}}
-    const pattern = /\{\{?([^}]+)\}\}?/g;
+    // Pattern to match {{variable}} (double-brace only — single braces are used literally in JSON examples)
+    const pattern = /\{\{([^}]+)\}\}/g;
     
     result = result.replace(pattern, (match, expression) => {
       try {

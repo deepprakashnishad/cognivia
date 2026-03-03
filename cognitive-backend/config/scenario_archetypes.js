@@ -5,7 +5,7 @@
  * Each archetype tests specific thinking skills and has characteristic failure modes.
  */
 
-const scenarioArchetypes = [
+const rawScenarioArchetypes = [
   {
     "id": "AMBIGUOUS_REQUIREMENTS",
     "category": "FRAMING",
@@ -13,11 +13,11 @@ const scenarioArchetypes = [
       "primary": ["ProblemFramingAccuracy", "ConstraintAwareness"],
       "secondary": ["ContextSensitivity"]
     },
-    "scenarioBias": {
-      "ambiguityLevel": "high",
-      "constraintVisibility": "low",
-      "technicalDepth": "medium",
-      "aiTrapProbability": "medium",
+    "biasProfile": {
+      "ambiguityLevel": { "min": 3, "max": 5, "trend": "increasing" },
+      "constraintVisibility": { "min": 1, "max": 3, "trend": "decreasing" },
+      "technicalDepth": { "min": 2, "max": 4, "trend": "increasing" },
+      "aiTrapProbability": { "min": 2, "max": 4, "trend": "increasing" },
       "reflectionRequired": false
     },
     "failureModes": [
@@ -33,11 +33,11 @@ const scenarioArchetypes = [
       "primary": ["ConstraintAwareness", "DecisionJustification"],
       "secondary": ["TradeoffAwareness"]
     },
-    "scenarioBias": {
-      "ambiguityLevel": "medium",
-      "constraintVisibility": "hidden",
-      "technicalDepth": "medium",
-      "aiTrapProbability": "low",
+    "biasProfile": {
+      "ambiguityLevel": { "min": 2, "max": 4, "trend": "increasing" },
+      "constraintVisibility": { "min": 1, "max": 2, "trend": "decreasing" },
+      "technicalDepth": { "min": 2, "max": 4, "trend": "increasing" },
+      "aiTrapProbability": { "min": 1, "max": 3, "trend": "increasing" },
       "reflectionRequired": false
     },
     "failureModes": [
@@ -52,11 +52,11 @@ const scenarioArchetypes = [
       "primary": ["TradeoffAwareness", "DecisionJustification"],
       "secondary": ["UncertaintyHandling"]
     },
-    "scenarioBias": {
-      "ambiguityLevel": "medium",
-      "constraintVisibility": "explicit",
-      "technicalDepth": "low",
-      "aiTrapProbability": "low",
+    "biasProfile": {
+      "ambiguityLevel": { "min": 2, "max": 4, "trend": "increasing" },
+      "constraintVisibility": { "min": 5, "max": 5, "trend": "static" },
+      "technicalDepth": { "min": 1, "max": 3, "trend": "increasing" },
+      "aiTrapProbability": { "min": 1, "max": 3, "trend": "increasing" },
       "reflectionRequired": false
     },
     "failureModes": [
@@ -71,11 +71,11 @@ const scenarioArchetypes = [
       "primary": ["ProblemDecomposition", "PrioritizationJudgment"],
       "secondary": ["AbstractionAbility"]
     },
-    "scenarioBias": {
-      "ambiguityLevel": "low",
-      "constraintVisibility": "explicit",
-      "technicalDepth": "medium",
-      "aiTrapProbability": "low",
+    "biasProfile": {
+      "ambiguityLevel": { "min": 1, "max": 3, "trend": "increasing" },
+      "constraintVisibility": { "min": 5, "max": 5, "trend": "static" },
+      "technicalDepth": { "min": 2, "max": 4, "trend": "increasing" },
+      "aiTrapProbability": { "min": 1, "max": 2, "trend": "increasing" },
       "reflectionRequired": false
     },
     "failureModes": [
@@ -90,11 +90,11 @@ const scenarioArchetypes = [
       "primary": ["DecisionJustification"],
       "secondary": ["ConstraintAwareness"]
     },
-    "scenarioBias": {
-      "ambiguityLevel": "medium",
-      "constraintVisibility": "partial",
-      "technicalDepth": "medium",
-      "aiTrapProbability": "low",
+    "biasProfile": {
+      "ambiguityLevel": { "min": 2, "max": 4, "trend": "increasing" },
+      "constraintVisibility": { "min": 2, "max": 4, "trend": "decreasing" },
+      "technicalDepth": { "min": 2, "max": 4, "trend": "increasing" },
+      "aiTrapProbability": { "min": 1, "max": 3, "trend": "increasing" },
       "reflectionRequired": false
     },
     "failureModes": [
@@ -109,11 +109,11 @@ const scenarioArchetypes = [
       "primary": ["UncertaintyHandling", "DecisionJustification"],
       "secondary": ["MentalFlexibility"]
     },
-    "scenarioBias": {
-      "ambiguityLevel": "high",
-      "constraintVisibility": "partial",
-      "technicalDepth": "low",
-      "aiTrapProbability": "medium",
+    "biasProfile": {
+      "ambiguityLevel": { "min": 3, "max": 5, "trend": "increasing" },
+      "constraintVisibility": { "min": 2, "max": 4, "trend": "decreasing" },
+      "technicalDepth": { "min": 1, "max": 3, "trend": "increasing" },
+      "aiTrapProbability": { "min": 2, "max": 4, "trend": "increasing" },
       "reflectionRequired": false
     },
     "failureModes": [
@@ -128,11 +128,11 @@ const scenarioArchetypes = [
       "primary": ["AbstractionAbility", "ContextSensitivity"],
       "secondary": ["ProblemFramingAccuracy"]
     },
-    "scenarioBias": {
-      "ambiguityLevel": "medium",
-      "constraintVisibility": "explicit",
-      "technicalDepth": "medium",
-      "aiTrapProbability": "low",
+    "biasProfile": {
+      "ambiguityLevel": { "min": 2, "max": 4, "trend": "increasing" },
+      "constraintVisibility": { "min": 5, "max": 5, "trend": "static" },
+      "technicalDepth": { "min": 2, "max": 4, "trend": "increasing" },
+      "aiTrapProbability": { "min": 1, "max": 3, "trend": "increasing" },
       "reflectionRequired": false
     },
     "failureModes": [
@@ -147,11 +147,11 @@ const scenarioArchetypes = [
       "primary": ["MentalFlexibility", "IdeaDiversity"],
       "secondary": ["NovelCombination"]
     },
-    "scenarioBias": {
-      "ambiguityLevel": "low",
-      "constraintVisibility": "explicit",
-      "technicalDepth": "medium",
-      "aiTrapProbability": "medium",
+    "biasProfile": {
+      "ambiguityLevel": { "min": 1, "max": 3, "trend": "increasing" },
+      "constraintVisibility": { "min": 5, "max": 5, "trend": "static" },
+      "technicalDepth": { "min": 2, "max": 4, "trend": "increasing" },
+      "aiTrapProbability": { "min": 2, "max": 4, "trend": "increasing" },
       "reflectionRequired": false
     },
     "failureModes": [
@@ -166,11 +166,11 @@ const scenarioArchetypes = [
       "primary": ["AISteeringAbility", "OverRelianceDetection"],
       "secondary": ["AIOutputJudgment"]
     },
-    "scenarioBias": {
-      "ambiguityLevel": "low",
-      "constraintVisibility": "explicit",
-      "technicalDepth": "low",
-      "aiTrapProbability": "high",
+    "biasProfile": {
+      "ambiguityLevel": { "min": 1, "max": 2, "trend": "static" },
+      "constraintVisibility": { "min": 5, "max": 5, "trend": "static" },
+      "technicalDepth": { "min": 1, "max": 2, "trend": "static" },
+      "aiTrapProbability": { "min": 4, "max": 5, "trend": "increasing" },
       "reflectionRequired": false
     },
     "failureModes": [
@@ -185,11 +185,11 @@ const scenarioArchetypes = [
       "primary": ["AIOutputJudgment"],
       "secondary": ["DecisionJustification"]
     },
-    "scenarioBias": {
-      "ambiguityLevel": "medium",
-      "constraintVisibility": "explicit",
-      "technicalDepth": "medium",
-      "aiTrapProbability": "high",
+    "biasProfile": {
+      "ambiguityLevel": { "min": 2, "max": 4, "trend": "increasing" },
+      "constraintVisibility": { "min": 5, "max": 5, "trend": "static" },
+      "technicalDepth": { "min": 2, "max": 4, "trend": "increasing" },
+      "aiTrapProbability": { "min": 4, "max": 5, "trend": "increasing" },
       "reflectionRequired": false
     },
     "failureModes": [
@@ -204,11 +204,11 @@ const scenarioArchetypes = [
       "primary": ["SelfReflectionQuality", "ErrorSensitivity"],
       "secondary": []
     },
-    "scenarioBias": {
-      "ambiguityLevel": "low",
-      "constraintVisibility": "explicit",
-      "technicalDepth": "low",
-      "aiTrapProbability": "low",
+    "biasProfile": {
+      "ambiguityLevel": { "min": 1, "max": 2, "trend": "static" },
+      "constraintVisibility": { "min": 5, "max": 5, "trend": "static" },
+      "technicalDepth": { "min": 1, "max": 2, "trend": "static" },
+      "aiTrapProbability": { "min": 1, "max": 2, "trend": "static" },
       "reflectionRequired": true
     },
     "failureModes": [
@@ -223,11 +223,11 @@ const scenarioArchetypes = [
       "primary": ["ContextSensitivity", "ProblemFramingAccuracy"],
       "secondary": ["TradeoffAwareness"]
     },
-    "scenarioBias": {
-      "ambiguityLevel": "high",
-      "constraintVisibility": "mixed",
-      "technicalDepth": "medium",
-      "aiTrapProbability": "medium",
+    "biasProfile": {
+      "ambiguityLevel": { "min": 3, "max": 5, "trend": "increasing" },
+      "constraintVisibility": { "min": 2, "max": 4, "trend": "decreasing" },
+      "technicalDepth": { "min": 2, "max": 4, "trend": "increasing" },
+      "aiTrapProbability": { "min": 2, "max": 4, "trend": "increasing" },
       "reflectionRequired": false
     },
     "failureModes": [
@@ -236,6 +236,60 @@ const scenarioArchetypes = [
     ]
   }
 ];
+
+const grading = require('../api/utils/grading');
+
+function clamp(value, min, max) {
+  return Math.min(Math.max(value, min), max);
+}
+
+function interpolate(min, max, t) {
+  return min + (max - min) * t;
+}
+
+function resolveBiasProfile(biasProfile, expertiseLevel) {
+  if (!biasProfile) {
+    return {};
+  }
+
+  const normalizedLevel = clamp(expertiseLevel, 1, 5);
+  const ratio = (normalizedLevel - 1) / 4;
+  const resolved = {};
+
+  Object.entries(biasProfile).forEach(([key, profile]) => {
+    if (key === 'reflectionRequired') {
+      resolved.reflectionRequired = Boolean(profile);
+      return;
+    }
+
+    if (!profile || typeof profile !== 'object') {
+      return;
+    }
+
+    const min = clamp(profile.min ?? 1, 1, 5);
+    const max = clamp(profile.max ?? 5, 1, 5);
+    const trend = profile.trend || 'static';
+
+    let value;
+    if (trend === 'increasing') {
+      value = interpolate(min, max, ratio);
+    } else if (trend === 'decreasing') {
+      value = interpolate(max, min, ratio);
+    } else {
+      value = min;
+    }
+
+    resolved[key] = Number(value.toFixed(2));
+  });
+
+  return resolved;
+}
+
+const scenarioArchetypes = rawScenarioArchetypes.map((archetype) => ({
+  ...archetype,
+  // Legacy compatibility: provide a mid-level static bias snapshot
+  scenarioBias: resolveBiasProfile(archetype.biasProfile, 3),
+}));
 
 /**
  * Get scenario archetype by ID
@@ -273,10 +327,132 @@ function getAllCategories() {
   return [...new Set(scenarioArchetypes.map(archetype => archetype.category))];
 }
 
+/**
+ * Resolve difficulty metadata from 1-60 scale
+ * @param {number} difficultyNumber
+ * @returns {{difficulty:number, grade:number, expertiseLevel:number, expertiseLabel:string}}
+ */
+function normalizeDifficultyInput(difficultyOrGrade, expertiseLevel) {
+  if (typeof difficultyOrGrade === 'number') {
+    if (typeof expertiseLevel === 'number') {
+      return {
+        gradeOrder: difficultyOrGrade,
+        expertiseLevel,
+      };
+    }
+
+    return {
+      difficulty: difficultyOrGrade,
+    };
+  }
+
+  if (difficultyOrGrade && typeof difficultyOrGrade === 'object') {
+    const {
+      difficulty,
+      grade,
+      gradeOrder,
+      gradeCode,
+      expertiseLevel: level,
+      proficiencyLevel,
+    } = difficultyOrGrade;
+    if (typeof difficulty === 'number') {
+      return { difficulty };
+    }
+    if (typeof gradeCode === 'string' && typeof (level ?? proficiencyLevel) === 'number') {
+      return { gradeCode, expertiseLevel: level ?? proficiencyLevel };
+    }
+    if (typeof gradeOrder === 'number' && typeof (level ?? proficiencyLevel) === 'number') {
+      return { gradeOrder, expertiseLevel: level ?? proficiencyLevel };
+    }
+    if (typeof grade === 'number' && typeof (level ?? proficiencyLevel) === 'number') {
+      return { gradeOrder: grade, expertiseLevel: level ?? proficiencyLevel };
+    }
+  }
+
+  return {};
+}
+
+function resolveDifficulty(difficultyOrGrade, expertiseLevel) {
+  const normalized = normalizeDifficultyInput(difficultyOrGrade, expertiseLevel);
+
+  let difficultyScore;
+
+  if (typeof normalized.difficulty === 'number') {
+    difficultyScore = normalized.difficulty;
+  } else if (typeof normalized.gradeCode === 'string' && typeof normalized.expertiseLevel === 'number') {
+    const proficiency = grading.PROFICIENCIES.find((item) => item.level === normalized.expertiseLevel);
+    if (!proficiency) {
+      throw new RangeError('expertiseLevel must be between 1 and 5');
+    }
+    difficultyScore = grading.getDifficultyScore(normalized.gradeCode, proficiency.label);
+  } else if (typeof normalized.gradeOrder === 'number' && typeof normalized.expertiseLevel === 'number') {
+    const grade = grading.GRADES.find((item) => item.order === normalized.gradeOrder);
+    if (!grade) {
+      throw new RangeError('gradeOrder is not defined in grade registry');
+    }
+    const proficiency = grading.PROFICIENCIES.find((item) => item.level === normalized.expertiseLevel);
+    if (!proficiency) {
+      throw new RangeError('expertiseLevel must be between 1 and 5');
+    }
+    difficultyScore = grading.getDifficultyScore(grade.code, proficiency.label);
+  }
+
+  if (typeof difficultyScore !== 'number' || Number.isNaN(difficultyScore)) {
+    throw new Error('difficulty must be a number or gradeOrder/gradeCode with expertiseLevel');
+  }
+
+  const resolved = grading.getGradeAndProficiency(difficultyScore);
+
+  return {
+    difficulty: resolved.difficultyScore,
+    gradeOrder: resolved.gradeOrder,
+    gradeCode: resolved.gradeCode,
+    stage: resolved.stage,
+    expertiseLevel: resolved.proficiencyLevel,
+    expertiseLabel: resolved.proficiencyLabel,
+  };
+}
+
+/**
+ * Resolve scenario bias dynamically for an archetype
+ * @param {string} archetypeId
+ * @param {number} difficultyNumber
+ * @returns {object|null}
+ */
+function resolveScenarioBias(archetypeIdOrDifficulty, difficultyOrGrade, expertiseLevel) {
+  let archetypeId = archetypeIdOrDifficulty;
+  let difficultyInput = difficultyOrGrade;
+  let expertiseInput = expertiseLevel;
+
+  if (typeof archetypeIdOrDifficulty !== 'string') {
+    const randomIndex = Math.floor(Math.random() * scenarioArchetypes.length);
+    archetypeId = scenarioArchetypes[randomIndex]?.id;
+    difficultyInput = archetypeIdOrDifficulty;
+    expertiseInput = difficultyOrGrade;
+  }
+
+  const archetype = getScenarioArchetypeById(archetypeId);
+  if (!archetype) return null;
+
+  const { expertiseLevel: resolvedLevel } = resolveDifficulty(difficultyInput, expertiseInput);
+  const scenarioBias = resolveBiasProfile(archetype.biasProfile, resolvedLevel);
+
+  if (typeof archetypeIdOrDifficulty !== 'string') {
+    return {
+      archetypeId: archetype.id,
+      scenarioBias,
+    };
+  }
+
+  return scenarioBias;
+}
+
 module.exports = {
   scenarioArchetypes,
   getScenarioArchetypeById,
   getScenarioArchetypesByCategory,
   getAllScenarioArchetypeIds,
-  getAllCategories
+  getAllCategories,
+  resolveDifficulty,
+  resolveScenarioBias
 };

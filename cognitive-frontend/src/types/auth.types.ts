@@ -4,6 +4,8 @@
  * Type definitions for authentication-related data structures
  */
 
+import type { GradeCode } from '../constants/grading';
+
 /**
  * User Roles
  */
@@ -37,7 +39,7 @@ export interface RegisterRequest {
   confirmPassword: string;
   fullName: string;
   role: UserRole;
-  grade?: number; // Required for students
+  grade?: GradeCode; // Required for students — must be a valid grade code (e.g. 'GRADE_6')
 }
 
 /**
@@ -73,7 +75,7 @@ export interface UserData {
 export interface StudentProfile {
   id: string;
   userId: string;
-  grade: number;
+  grade: GradeCode;
   dateOfBirth?: string;
   schoolName?: string;
   parentEmail?: string;

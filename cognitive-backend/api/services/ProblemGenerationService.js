@@ -22,6 +22,9 @@
  * });
  */
 
+const Question = require('../models/Question');
+const GradingUtil = require('../utils/grading');
+
 module.exports = {
 
   // ========================================================================
@@ -77,23 +80,25 @@ module.exports = {
    */
   generateProblem: async function(params) {
     try {
+      console.log('Starting problem generation with params:', params);
       // Step 1: Validate input parameters
       this._validateParams(params);
 
       // Step 2: Derive grade and proficiency from difficulty level
-      const { grade, proficiency } = this._deriveGradeAndProficiency(params.difficultyLevel);
+      const { gradeCode, stage, proficiencyLabel, age } = GradingUtil.getGradeAndProficiency(params.difficultyLevel);
 
       // Step 3: Load scenario archetype if thinking-profiling
-      let scenarioArchetype = null;
-      if (params.assessmentType === 'thinking-profiling') {
-        scenarioArchetype = this._loadScenarioArchetype(params.scenarioArchetypeId);
+      let scenarioArchetype = params.scenarioArchetype || null;
+      if (scenarioArchetype===null && (params.assessmentType === 'thinking-profiling' || params.assessmentType === 'hybrid')) {
+        scenarioArchetype = this._loadScenarioArchetype(params.scenarioArchetypeId, params.difficultyLevel);
       }
 
       // Step 4: Build AI prompt
       const prompt = await this._buildPrompt({
         ...params,
-        derivedGrade: grade,
-        derivedProficiency: proficiency,
+        derivedGrade: gradeCode,
+        derivedProficiency: proficiencyLabel,
+        stage,
         scenarioArchetype
       });
 
@@ -106,10 +111,14 @@ module.exports = {
       // Step 7: Enrich problem with metadata
       const enrichedProblem = this._enrichProblem(validatedProblem, {
         ...params,
-        derivedGrade: grade,
-        derivedProficiency: proficiency,
-        scenarioArchetypeId: params.scenarioArchetypeId
+        derivedGrade: gradeCode,
+        derivedProficiency: proficiencyLabel,
+        stage,
+        age,
+        scenarioArchetype: scenarioArchetype
       });
+
+      console.log('Enriched problem ready for saving:', enrichedProblem);
 
       // Step 8: Auto-save to database if requested
       if (params.autoSave !== false) {
@@ -153,17 +162,14 @@ module.exports = {
       errors.push('questionType is required');
     }
 
-    const validQuestionTypes = [
-      'multiple-choice', 'true-false', 'fill-in-blank', 'short-answer',
-      'code-completion', 'code-correction', 'code-review', 'system-design',
-      'scenario-analysis', 'debugging', 'refactoring', 'interactive'
-    ];
+    const validQuestionTypes = Question?.attributes?.type?.isIn || Question?.attributes?.type?.validations?.isIn || [];
     if (!validQuestionTypes.includes(params.questionType)) {
       errors.push(`questionType must be one of: ${validQuestionTypes.join(', ')}`);
     }
 
-    if (!params.assessmentType || !['traditional', 'thinking-profiling'].includes(params.assessmentType)) {
-      errors.push('assessmentType must be either "traditional" or "thinking-profiling"');
+    const assessmentTypeEnum = Assessment?.attributes?.assessmentType?.isIn || Assessment?.attributes?.assessmentType?.validations?.isIn || [];
+    if (!params.assessmentType || !assessmentTypeEnum.includes(params.assessmentType)) {
+      errors.push(`assessmentType must be in Assessment.type enum: ${assessmentTypeEnum.join(', ')}`);
     }
 
     if (!params.createdBy || typeof params.createdBy !== 'string') {
@@ -230,13 +236,10 @@ module.exports = {
    */
   _deriveGradeAndProficiency: function(difficultyLevel) {
     // Use the grading utility
-    const GradingUtil = require('../utils/grading');
+    
     const gradeInfo = GradingUtil.getGradeAndProficiency(difficultyLevel);
     
-    return {
-      grade: gradeInfo.grade,
-      proficiency: gradeInfo.proficiency
-    };
+    return gradeInfo;
   },
 
   // ========================================================================
@@ -247,10 +250,12 @@ module.exports = {
    * Load scenario archetype configuration
    * @private
    */
-  _loadScenarioArchetype: function(archetypeId) {
+  _loadScenarioArchetype: function(archetypeId, difficultyLevel) {
     const ScenarioArchetypes = require('../../config/scenario_archetypes');
     
-    const archetype = ScenarioArchetypes.getScenarioArchetypeById(archetypeId);
+    const archetype = archetypeId
+          ? ScenarioArchetypes.resolveScenarioBias(archetypeId, difficultyLevel)
+          : ScenarioArchetypes.resolveScenarioBias(difficultyLevel);
     
     if (!archetype) {
       throw new Error(`Scenario archetype not found: ${archetypeId}`);
@@ -268,18 +273,41 @@ module.exports = {
    * @private
    */
   _buildPrompt: async function(params) {
-    const templateName = params.assessmentType === 'traditional' 
+    const templateName = params.assessmentType === 'traditional' || params.assessmentType === 'hybrid' 
       ? 'problem_generation_traditional'
       : 'problem_generation_thinking_profiling';
 
     // Prepare variables for template
+    const questionTypeDescriptions = {
+      'multiple-choice': '4 options, one correct, plausible distractors',
+      'multiple-select': '4–6 options, multiple correct, clear selection criteria',
+      'true-false': 'Single statement with definitive truth value',
+      'short-answer': 'Brief text response, concrete answer criteria',
+      'essay': 'Extended response with structured rubric expectations',
+      'numeric': 'Numeric answer with tolerance/units when needed',
+      'fill-blank': 'One or more blanks with unambiguous expected terms',
+      'matching': 'Two lists with clear pairing rules',
+      'ordering': 'Items arranged in correct sequence',
+      'code': 'Write/edit code with expected behavior/output',
+      'scenario': 'Multi-part context-driven problem with applied reasoning',
+      'code-completion': 'Partial code with required completion',
+      'code-correction': 'Buggy code with required fix',
+      'code-review': 'Identify issues or improvements in code',
+      'system-design': 'Architecture/design problem with evaluation criteria',
+      'scenario-analysis': 'Real-world scenario requiring analysis',
+      'debugging': 'Find and fix the bug, explain reasoning',
+      'refactoring': 'Improve code quality without changing behavior',
+      'interactive': 'Multi-step problem with exploration'
+    };
+
     const variables = {
       topics: params.topics,
       domain: params.domain,
-      difficultyLevel: params.difficultyLevel,
-      derivedGrade: params.derivedGrade,
-      derivedProficiency: params.derivedProficiency,
+      gradeCode: params.derivedGrade || params.gradeCode,
+      stage: params.stage || params.derivedStage,
+      proficiencyLabel: params.derivedProficiency || params.proficiencyLabel,
       questionType: params.questionType,
+      questionTypeDescription: questionTypeDescriptions[params.questionType] || 'Follow standard expectations for this question type',
       language: params.language || 'en'
     };
 
@@ -288,21 +316,42 @@ module.exports = {
       variables.scenarioArchetype = params.scenarioArchetype;
     }
 
+    const normalizeContext = (contextValue) => {
+      if (!contextValue) return null;
+      if (typeof contextValue === 'object' && !Array.isArray(contextValue)) return contextValue;
+      if (typeof contextValue === 'string') {
+        try {
+          const parsed = JSON.parse(contextValue);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            return parsed;
+          }
+        } catch (error) {
+          // Fall through to wrap as text
+        }
+        return { text: contextValue };
+      }
+      return null;
+    };
+
     // Add optional contexts (only if provided and not empty)
-    if (params.studentContext && Object.keys(params.studentContext).length > 0) {
-      variables.studentContext = JSON.stringify(params.studentContext, null, 2);
+    const studentContext = normalizeContext(params.studentContext);
+    if (studentContext && Object.keys(studentContext).length > 0) {
+      variables.studentContext = studentContext;
     }
 
-    if (params.topicContext && Object.keys(params.topicContext).length > 0) {
-      variables.topicContext = JSON.stringify(params.topicContext, null, 2);
+    const topicContext = normalizeContext(params.topicContext);
+    if (topicContext && Object.keys(topicContext).length > 0) {
+      variables.topicContext = topicContext;
     }
 
-    if (params.cohortContext && Object.keys(params.cohortContext).length > 0) {
-      variables.cohortContext = JSON.stringify(params.cohortContext, null, 2);
+    const cohortContext = normalizeContext(params.cohortContext);
+    if (cohortContext && Object.keys(cohortContext).length > 0) {
+      variables.cohortContext = cohortContext;
     }
 
-    if (params.assessmentContext && Object.keys(params.assessmentContext).length > 0) {
-      variables.assessmentContext = JSON.stringify(params.assessmentContext, null, 2);
+    const assessmentContext = normalizeContext(params.assessmentContext);
+    if (assessmentContext && Object.keys(assessmentContext).length > 0) {
+      variables.assessmentContext = assessmentContext;
     }
 
     // Build prompt using aiService
@@ -349,74 +398,252 @@ module.exports = {
    * @private
    */
   _enrichProblem: function(problem, params) {
-    // Ensure all required Question model fields are present
+    const questionType = params.questionType;
+
+    // -----------------------------------------------------------------------
+    // 1. NORMALIZE answerOptions
+    //    AI may return options[] without id fields. We ensure every option
+    //    has a stable letter id (a, b, c ...) so correctAnswer can reference
+    //    it deterministically and downstream validators stay id-independent.
+    // -----------------------------------------------------------------------
+    const rawOptions = problem.options || problem.answerOptions || [];
+    const answerOptions = rawOptions.map((opt, idx) => ({
+      id: opt.id || String.fromCharCode(97 + idx), // a, b, c, d …
+      text: opt.text || opt.label || '',
+      isCorrect: !!opt.isCorrect,
+      explanation: opt.explanation || opt.rationale || null,
+    }));
+
+    // -----------------------------------------------------------------------
+    // 2. DERIVE correctAnswer
+    //    Build a type-aware correctAnswer object that is:
+    //    - Structurally valid per Question model expectations
+    //    - Independently verifiable by AI (not tied to exact wording)
+    //    - A safe fallback when the AI omits or mis-structures the field
+    // -----------------------------------------------------------------------
+    const correctAnswer = this._deriveCorrectAnswer(problem, questionType, answerOptions);
+
+    // -----------------------------------------------------------------------
+    // 3. MAP Bloom's taxonomy level → cognitiveComplexity enum
+    // -----------------------------------------------------------------------
+    const bloomMap = {
+      knowledge: 'remember',
+      remembering: 'remember',
+      remember: 'remember',
+      comprehension: 'understand',
+      understanding: 'understand',
+      understand: 'understand',
+      application: 'apply',
+      applying: 'apply',
+      apply: 'apply',
+      analysis: 'analyze',
+      analyzing: 'analyze',
+      analyze: 'analyze',
+      synthesis: 'create',
+      evaluation: 'evaluate',
+      evaluating: 'evaluate',
+      evaluate: 'evaluate',
+      create: 'create',
+      creating: 'create',
+    };
+    const rawBloom = (problem.metadata?.bloomLevel || '').toLowerCase().trim();
+    const cognitiveComplexity = bloomMap[rawBloom] || null;
+
+    // -----------------------------------------------------------------------
+    // 4. HOIST scalar fields out of AI metadata into model top-level fields
+    // -----------------------------------------------------------------------
+    const aiMeta = problem.metadata || {};
+    const estimatedMinutes = aiMeta.estimatedMinutes || null;
+    const estimatedTime = estimatedMinutes ? estimatedMinutes * 60 : null; // model stores seconds
+    const tags = Array.isArray(aiMeta.tags) ? aiMeta.tags : [];
+    const prerequisites = Array.isArray(aiMeta.prerequisites) ? aiMeta.prerequisites : [];
+    const relatedConcepts = Array.isArray(aiMeta.keySkills) ? aiMeta.keySkills : [];
+
+    // targetGrade: grade code string from GradingUtil (supports all levels, no 1-12 restriction)
+    // params.derivedGrade is already a valid gradeCode set in generateProblem() via getGradeAndProficiency()
+    let targetGrade = null;
+    try {
+      const gradeInfo = GradingUtil.getGradeByCode(params.derivedGrade);
+      targetGrade = gradeInfo ? gradeInfo.code : null;
+    } catch (e) {
+      targetGrade = params.derivedGrade || null;
+    }
+
+    // -----------------------------------------------------------------------
+    // 5. BUILD final enriched record — only known Question model fields
+    // -----------------------------------------------------------------------
     const enriched = {
-      ...problem,
-      
-      // Core identification
-      domain: params.domain,
-      topics: params.topics,
-      
-      // Difficulty and grading
-      difficultyLevel: params.difficultyLevel,
-      grade: params.derivedGrade,
-      proficiency: params.derivedProficiency,
-      
-      // Question configuration
-      problemType: params.questionType,
-      questionType: params.questionType,
-      assessmentType: params.assessmentType,
+      // --- primitives from AI response ---
+      problemStatement: problem.problemStatement,
+      context: problem.context || null,
+      instructions: problem.instructions || null,
+      explanation: problem.answerExplanation || problem.explanation || null,
+      hints: Array.isArray(problem.hints) ? problem.hints : [],
+      solutionSteps: Array.isArray(problem.solutionSteps) ? problem.solutionSteps : [],
+
+      // --- answer structure ---
+      answerOptions,
+      correctAnswer,
+      alternativeAnswers: Array.isArray(problem.alternativeAnswers) ? problem.alternativeAnswers : [],
+
+      // --- evaluation ---
+      assessmentIntent: problem.assessmentIntent || {},
+      evaluationRubric: problem.evaluationRubric || undefined,
+      autoGradable: !['essay', 'code', 'interactive'].includes(questionType),
+      partialCreditAllowed: ['multiple-select', 'matching', 'ordering'].includes(questionType),
+
+      // --- classification ---
+      type: questionType,
       language: params.language || 'en',
-      
-      // Ownership
+      cognitiveComplexity,
+      tags,
+      prerequisites,
+      relatedConcepts,
+
+      // --- difficulty / grade ---
+      difficultyLevel: params.difficultyLevel,
+      targetGrade,
+
+      // --- topic linkage ---
+      topicId: params.topicId
+        || (Array.isArray(params.topics) && params.topics.length > 0 ? params.topics[0] : null),
+      secondaryTopicIds: params.secondaryTopicIds
+        || (Array.isArray(params.topics) ? params.topics.slice(1) : []),
+      subTopics: params.subTopics || [],
+
+      // --- time ---
+      estimatedTime,
+
+      // --- ownership / lifecycle ---
+      title: (() => {
+        // Prefer AI-generated title; fall back to topic-based label
+        const aiTitle = (problem.title || '').trim();
+        if (aiTitle) return aiTitle.substring(0, 120);
+        return `${questionType} – ${(params.topics || []).join(', ')}`;
+      })(),
       createdBy: params.createdBy,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      
-      // Status
       status: 'draft',
-      isActive: true,
-      
-      // AI metadata
+
+      // --- AI metadata (preserved + extended) ---
       metadata: {
-        ...(problem.metadata || {}),
+        ...aiMeta,
         generatedBy: 'ai',
         aiProvider: params.provider || 'openai',
         aiModel: params.model || 'gpt-4',
         generationTimestamp: new Date().toISOString(),
-        promptVersion: '1.0.0'
-      }
+        promptVersion: '1.0.0',
+        assessmentType: params.assessmentType,
+        ageRange: params.age || GradingUtil.getAgeRangeForGrade(params.derivedGrade),
+      },
     };
 
-    // Add scenario archetype for thinking profiling
-    if (params.assessmentType === 'thinking-profiling' && params.scenarioArchetypeId) {
-      enriched.scenarioArchetypeId = params.scenarioArchetypeId;
-      enriched.metadata.scenarioArchetypeId = params.scenarioArchetypeId;
+    // Attach scenario archetype into metadata for thinking-profiling
+    if (params.scenarioArchetype) {
+      enriched.metadata.scenarioArchetype = params.scenarioArchetype;
     }
-
-    // Ensure metadata exists and add estimatedMinutes if not present
-    if (!enriched.metadata.estimatedMinutes && problem.metadata?.estimatedMinutes) {
-      enriched.metadata.estimatedMinutes = problem.metadata.estimatedMinutes;
-    }
-
-    // Add age range based on grade
-    enriched.ageRange = this._getAgeRangeFromGrade(params.derivedGrade);
 
     return enriched;
   },
 
   /**
-   * Get age range from grade level
+   * Derive a type-aware correctAnswer object from AI response.
+   *
+   * Strategy: build the most structurally correct answer possible from
+   * whatever the AI returned, so downstream AI evaluation can verify it
+   * based on content/meaning rather than exact wording.
+   *
    * @private
    */
-  _getAgeRangeFromGrade: function(grade) {
-    // Approximate age mapping
-    const gradeAgeMap = {
-      1: '6-7', 2: '7-8', 3: '8-9', 4: '9-10', 5: '10-11', 6: '11-12',
-      7: '12-13', 8: '13-14', 9: '14-15', 10: '15-16', 11: '16-17', 12: '17-18'
-    };
+  _deriveCorrectAnswer: function(problem, questionType, answerOptions) {
+    // --- MCQ: derive from the option flagged isCorrect ---
+    if (questionType === 'multiple-choice') {
+      const correct = answerOptions.find(o => o.isCorrect);
+      if (correct) {
+        return { selectedId: correct.id, text: correct.text };
+      }
+    }
 
-    return gradeAgeMap[grade] || '18+';
+    // --- Multiple-select: all options flagged isCorrect ---
+    if (questionType === 'multiple-select') {
+      const correct = answerOptions.filter(o => o.isCorrect);
+      if (correct.length > 0) {
+        return { selectedIds: correct.map(o => o.id), texts: correct.map(o => o.text) };
+      }
+    }
+
+    // --- True/False: derive from option text or boolean ---
+    if (questionType === 'true-false') {
+      const correct = answerOptions.find(o => o.isCorrect);
+      if (correct) {
+        const val = correct.text.toLowerCase().trim();
+        return { value: val === 'true' || val === 'yes', text: correct.text };
+      }
+    }
+
+    // --- Ordering: derive sequence from option correctOrder if present ---
+    if (questionType === 'ordering') {
+      const sorted = [...answerOptions].sort((a, b) => (a.correctOrder || 0) - (b.correctOrder || 0));
+      if (sorted.some(o => o.correctOrder !== undefined)) {
+        return { sequence: sorted.map(o => o.id) };
+      }
+    }
+
+    // --- Matching: derive pairs from matchesPromptId if present ---
+    if (questionType === 'matching') {
+      const pairs = answerOptions
+        .filter(o => o.matchesPromptId)
+        .map(o => ({ promptId: o.matchesPromptId, responseId: o.id }));
+      if (pairs.length > 0) {
+        return { pairs };
+      }
+    }
+
+    // --- Numeric: parse from AI correctAnswer field ---
+    if (questionType === 'numeric') {
+      const raw = problem.correctAnswer;
+      if (typeof raw === 'number') return { value: raw };
+      if (typeof raw === 'object' && raw !== null) return raw;
+      const parsed = parseFloat(raw);
+      if (!isNaN(parsed)) return { value: parsed };
+    }
+
+    // --- Code types: wrap code + expected output ---
+    if (['code', 'code-completion', 'code-correction', 'code-review', 'debugging', 'refactoring'].includes(questionType)) {
+      return {
+        code: problem.sampleCode || problem.correctAnswer?.code || null,
+        expectedOutput: problem.expectedOutput || problem.correctAnswer?.expectedOutput || null,
+        explanation: problem.answerExplanation || null,
+      };
+    }
+
+    // --- Short-answer / fill-blank: wrap as text ---
+    if (['short-answer', 'fill-blank'].includes(questionType)) {
+      const raw = problem.correctAnswer;
+      if (typeof raw === 'string') return { text: raw };
+      if (typeof raw === 'object' && raw !== null) return raw;
+      return { text: problem.answerExplanation || '' };
+    }
+
+    // --- Essay / scenario / system-design / scenario-analysis / interactive:
+    //     No single correct answer — store evaluation criteria + key points
+    //     so AI can validate based on content coverage, not exact wording ---
+    if (['essay', 'scenario', 'system-design', 'scenario-analysis', 'interactive'].includes(questionType)) {
+      const intent = problem.assessmentIntent || {};
+      return {
+        type: 'rubric-based',
+        evaluationCriteria: problem.evaluationCriteria || null,
+        requiredPoints: intent.contentCriteria?.requiredPoints || [],
+        explanation: problem.answerExplanation || null,
+      };
+    }
+
+    // --- Generic fallback: use whatever AI returned, or empty object ---
+    if (problem.correctAnswer !== undefined && problem.correctAnswer !== null) {
+      if (typeof problem.correctAnswer === 'object') return problem.correctAnswer;
+      return { value: problem.correctAnswer };
+    }
+
+    return { raw: null };
   },
 
   // ========================================================================

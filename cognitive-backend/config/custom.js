@@ -8,6 +8,8 @@
  * https://sailsjs.com/config/custom
  */
 
+const env = require('./env');
+
 module.exports.custom = {
 
   /***************************************************************************
@@ -23,10 +25,10 @@ module.exports.custom = {
   //  ╩ ╩╚═╝ ╩ ╩ ╩╚═╝╝╚╝ ╩ ╩╚═╝╩ ╩ ╩ ╩╚═╝╝╚╝
 
   // JWT secret for token signing (REQUIRED in production)
-  jwtSecret: process.env.JWT_SECRET || 'unsafe-dev-secret-change-in-production',
+  jwtSecret: env.JWT_SECRET || 'unsafe-dev-secret-change-in-production',
   
   // JWT token expiration time
-  jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
+  jwtExpiresIn: env.JWT_EXPIRES_IN || '7d',
 
   //  ╔═╗╦  ╔═╗╔═╗╔╗╔╔═╗╦  ╔═╗╔═╗╔╗╔╔═╗╦╔═╗
   //  ║ ║╠═╝║╣ ║║║╠═╣║  ║  ║ ║║║║╠╣ ║║ ╦

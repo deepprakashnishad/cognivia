@@ -26,6 +26,47 @@
  * @description :: Server-side controller for question management
  */
 
+const Grading = require('../utils/grading');
+
+/**
+ * Build a human-readable summary string from the structuredAnswers object.
+ * Used to populate AnswerSnapshot.response.solutionText when the caller
+ * does not provide an explicit override.
+ *
+ * @param {string} qType          - Question type (e.g. 'multiple-choice')
+ * @param {Object} structuredAnswers - Already-normalised answer structure
+ * @returns {string}
+ */
+function _buildSolutionText(qType, structuredAnswers) {
+  switch (qType) {
+    case 'multiple-choice':
+      return structuredAnswers.selectedText || structuredAnswers.selectedId || '';
+    case 'multiple-select':
+      return (structuredAnswers.selectedTexts || []).join(', ');
+    case 'true-false':
+      return structuredAnswers.value ? 'True' : 'False';
+    case 'numeric': {
+      const unit = structuredAnswers.unit ? ` ${structuredAnswers.unit}` : '';
+      return `${structuredAnswers.value}${unit}`;
+    }
+    case 'matching':
+      return (structuredAnswers.pairs || [])
+        .map(p => `${p.promptId} → ${p.responseId}`)
+        .join('; ');
+    case 'ordering':
+      return (structuredAnswers.sequence || []).join(' → ');
+    case 'code':
+    case 'code-completion':
+    case 'code-correction':
+    case 'code-review':
+    case 'debugging':
+    case 'refactoring':
+      return structuredAnswers.code || '';
+    default:
+      return structuredAnswers.text || '';
+  }
+}
+
 module.exports = {
 
   // ========================================================================
@@ -64,24 +105,94 @@ module.exports = {
    */
   generateQuestion: async function (req, res) {
     try {
+      // Check if user is authenticated
+      if (!req.user || !req.user.id) {
+        return res.status(401).json({
+          error: 'Authentication required',
+          message: 'You must be logged in to generate questions',
+        });
+      }
+
       const userId = req.user.id;
       const userRole = req.user.role;
 
       // Extract and validate parameters
       let {
         topics,
+        topicId,
+        subTopic,
+        subTopics,
+        skills,
         domain,
         grade,
         expertise, // Renamed from difficultyLevel - now accepts Novice/Beginner/Intermediate/Advanced/Expert
         questionType,
         assessmentType,
+        assessmentMode,
         language = 'en',
         temperature,
         studentContext,
         topicContext,
         cohortContext,
+        scenarioArchetypeId,
         assessmentContext,
       } = req.body;
+
+      const questionTypeEnum = Question?.attributes?.type?.validations?.isIn || [];
+      const assessmentTypeEnum = Assessment?.attributes?.assessmentType?.validations?.isIn || [];
+      const assessmentModeEnum = Assessment?.attributes?.mode?.validations?.isIn || [];
+      const defaultAssessmentType = Assessment?.attributes?.assessmentType?.defaultsTo
+        || assessmentTypeEnum[0]
+        || 'hybrid';
+      const defaultAssessmentMode = assessmentModeEnum.includes('practice')
+        ? 'practice'
+        : (assessmentModeEnum[0] || 'practice');
+      if (!assessmentType) {
+        assessmentType = defaultAssessmentType;
+      }
+      if (!assessmentMode) {
+        assessmentMode = defaultAssessmentMode;
+      }
+      const preferredQuestionTypes = ['multiple-choice', 'short-answer', 'scenario'];
+
+      const normalizedSubTopics = Array.isArray(subTopics)
+        ? subTopics.filter(Boolean)
+        : subTopic
+          ? [subTopic]
+          : [];
+
+      const normalizedTopics = [
+        ...(Array.isArray(topics) ? topics.filter(Boolean) : []),
+        ...(topicId ? [topicId] : []),
+        ...normalizedSubTopics,
+      ];
+
+      if (normalizedTopics.length > 0) {
+        topics = Array.from(new Set(normalizedTopics));
+      }
+
+      const primaryTopicRef = topicId || (normalizedTopics.length > 0 ? normalizedTopics[0] : null);
+      let resolvedTopic = null;
+
+      if (primaryTopicRef) {
+        resolvedTopic = await Topic.findOne({ id: primaryTopicRef });
+
+        if (!resolvedTopic) {
+          resolvedTopic = await Topic.findOne({ slug: primaryTopicRef })
+            || await Topic.findOne({ name: primaryTopicRef });
+        }
+      }
+
+      if (!domain && resolvedTopic && Array.isArray(resolvedTopic.domain) && resolvedTopic.domain.length > 0) {
+        domain = resolvedTopic.domain[0];
+      }
+
+      if (!questionType) {
+        const preferredPool = preferredQuestionTypes.filter((type) => questionTypeEnum.includes(type));
+        const fallbackPool = questionTypeEnum.length > 0 ? questionTypeEnum : preferredQuestionTypes;
+        const selectionPool = preferredPool.length > 0 ? preferredPool : fallbackPool;
+        questionType = selectionPool[Math.floor(Math.random() * selectionPool.length)];
+      }
 
       // Validate required fields
       if (!topics || !Array.isArray(topics) || topics.length === 0) {
@@ -98,30 +209,40 @@ module.exports = {
         });
       }
 
-      if (!questionType) {
+      if (!assessmentTypeEnum.includes(assessmentType)) {
         return res.status(400).json({
           error: 'Validation failed',
-          message: 'questionType is required',
+          message: `assessmentType must be one of: ${assessmentTypeEnum.join(', ')}`,
         });
       }
 
-      if (!assessmentType || !['traditional', 'thinking-profiling', 'hybrid'].includes(assessmentType)) {
+      if (assessmentModeEnum.length > 0 && !assessmentModeEnum.includes(assessmentMode)) {
         return res.status(400).json({
           error: 'Validation failed',
-          message: 'assessmentType must be one of: traditional, thinking-profiling, hybrid',
+          message: `assessmentMode must be one of: ${assessmentModeEnum.join(', ')}`,
+        });
+      }
+
+      if (questionTypeEnum.length > 0 && !questionTypeEnum.includes(questionType)) {
+        return res.status(400).json({
+          error: 'Validation failed',
+          message: `questionType must be one of: ${questionTypeEnum.join(', ')}`,
         });
       }
 
       let difficultyLevel; // Will be calculated (1-60 scale)
 
       // ROLE-SPECIFIC GRADE AND DIFFICULTY HANDLING
+      let studentProfile = null;
+      let topicSkill = null;
+
       if (userRole === 'student') {
         // Students: Auto-pick from StudentTopicSkill based on first topic
-        const primaryTopic = topics[0]; // Use first topic for skill lookup
+        const primaryTopic = primaryTopicRef || topics[0]; // Use resolved topic if possible
         
         // Find student profile (for fallback)
-        const student = await Student.findOne({ userId: userId });
-        if (!student) {
+        studentProfile = await Student.findOne({ userId: userId });
+        if (!studentProfile) {
           return res.status(400).json({
             error: 'Profile not found',
             message: 'Student profile is required. Please create your profile first.',
@@ -129,7 +250,7 @@ module.exports = {
         }
 
         // Try to find StudentTopicSkill for this topic
-        const topicSkill = await StudentTopicSkill.findOne({
+        topicSkill = await StudentTopicSkill.findOne({
           studentId: userId,
           topicId: primaryTopic,
         });
@@ -139,17 +260,18 @@ module.exports = {
           difficultyLevel = topicSkill.currentDifficultyLevel;
           
           // Derive grade and expertise from difficulty level
-          const { grade: derivedGrade, proficiency } = sails.config.custom.grading.getGradeAndProficiency(difficultyLevel);
-          grade = derivedGrade;
-          expertise = proficiency;
+          const { gradeCode, stage, proficiencyLabel } = utils.Grading.getGradeAndProficiency(difficultyLevel);
+          grade = gradeCode;
+          expertise = proficiencyLabel;
+          stage = stage;
 
           sails.log.info(`Student ${userId}: Found StudentTopicSkill for topic=${primaryTopic}, difficulty=${difficultyLevel}, grade=${grade}, expertise=${expertise}`);
 
         } else {
           // No topic skill record found - use fallback
-          // Use grade from request (or student profile) + "Intermediate" expertise
-          grade = grade || student.grade;
-          expertise = 'Intermediate';
+          // Use grade from request (or student profile) + "Novice" expertise
+          grade = grade || studentProfile.grade;
+          expertise = 'Novice';
           
           // Convert to difficulty score
           const Grading = require('../utils/grading');
@@ -160,10 +282,11 @@ module.exports = {
 
       } else if (['educator', 'admin'].includes(userRole)) {
         // Educators/Admins: Grade and expertise are REQUIRED
-        if (!grade || typeof grade !== 'number' || grade < 1 || grade > 12) {
+        const validGradeCodes = Grading.GRADES.map(g => g.code);
+        if (!grade || !validGradeCodes.includes(grade)) {
           return res.status(400).json({
             error: 'Validation failed',
-            message: 'grade is required for educators/admins and must be between 1 and 12',
+            message: `grade is required for educators/admins and must be a valid grade code (e.g. 'GRADE_6', 'UNDERGRAD_YEAR_1'). Valid values: ${validGradeCodes.join(', ')}`,
           });
         }
 
@@ -175,7 +298,7 @@ module.exports = {
         }
 
         // Validate expertise value
-        const Grading = require('../utils/grading');
+        
         const validExpertise = Grading.PROFICIENCIES;
         const normalizedExpertise = expertise.charAt(0).toUpperCase() + expertise.slice(1).toLowerCase();
         
@@ -200,6 +323,63 @@ module.exports = {
         }
       }
 
+      if (!topicContext || Object.keys(topicContext).length === 0) {
+        topicContext = {
+          topicId: resolvedTopic ? resolvedTopic.id : topicId || null,
+          topicName: resolvedTopic ? resolvedTopic.name : null,
+          description: resolvedTopic ? resolvedTopic.description : null,
+          domain: resolvedTopic ? resolvedTopic.domain : null,
+          gradeRange: resolvedTopic ? resolvedTopic.gradeRange : null,
+          difficultyRange: resolvedTopic ? resolvedTopic.difficultyRange : null,
+          subTopics: normalizedSubTopics.length > 0 ? normalizedSubTopics : undefined,
+          relatedTopics: resolvedTopic ? resolvedTopic.relatedTopics : undefined,
+          prerequisites: resolvedTopic ? resolvedTopic.prerequisites : undefined,
+          tags: resolvedTopic ? resolvedTopic.tags : undefined,
+        };
+      }
+
+      if (!studentContext || Object.keys(studentContext).length === 0) {
+        if (studentProfile || topicSkill) {
+          var gradeDetail = Grading.getGradeByCode(grade);
+          studentContext = {
+            studentId: studentProfile ? studentProfile.userId : userId,
+            gradeCode: gradeDetail.code,
+            gradeOrder:gradeDetail.order,
+            expertiseLevel: "Novice",
+            proficiencyLabel: "Novice",
+            favoriteSubject: studentProfile ? studentProfile.favoriteSubject : undefined,
+            skillLevel: topicSkill ? topicSkill.skillLevel : undefined,
+            masteryPercentage: topicSkill ? topicSkill.masteryPercentage : undefined,
+            confidenceScore: topicSkill ? topicSkill.confidenceScore : undefined,
+            evidenceWindow: topicSkill ? topicSkill.evidenceWindow : undefined,
+            practiceRecommendations: topicSkill ? topicSkill.practiceRecommendations : undefined,
+          };
+        }
+      }
+
+      if (!cohortContext || Object.keys(cohortContext).length === 0) {
+        const ScenarioArchetypes = require('../../config/scenario_archetypes');
+        difficultyLevel = Grading.getDifficultyScore(studentContext.gradeCode, studentContext.proficiencyLabel);
+
+        const resolvedBias = scenarioArchetypeId
+          ? ScenarioArchetypes.resolveScenarioBias(scenarioArchetypeId, difficultyLevel)
+          : ScenarioArchetypes.resolveScenarioBias(difficultyLevel);
+
+        cohortContext = {
+          scenarioArchetypeId: scenarioArchetypeId || resolvedBias?.archetypeId || null,
+          scenarioBias: scenarioArchetypeId ? resolvedBias : resolvedBias?.scenarioBias,
+        };
+      }
+
+      assessmentContext = {
+        ...(assessmentContext || {}),
+        assessmentMode: assessmentContext?.assessmentMode || assessmentMode || sails.config.custom.assessmentMode || 'practice',
+        requestedAssessmentType: assessmentType,
+        questionTypeSelection: req.body.questionType ? 'explicit' : 'auto',
+        preferredQuestionTypes,
+        allowedQuestionTypes: questionTypeEnum,
+      };
+
       // TODO: QUOTA CHECK FOR STUDENTS (Future Implementation)
       // if (userRole === 'student') {
       //   const hasQuota = await QuotaService.checkQuota(userId, 'generate-question');
@@ -220,12 +400,18 @@ module.exports = {
       };
 
       // Generate question using AI
+      const resolvedTopicId = resolvedTopic ? resolvedTopic.id : (topicId || (normalizedTopics.length > 0 ? normalizedTopics[0] : null));
+      const secondaryTopicIds = topics.filter(t => t !== resolvedTopicId && !normalizedSubTopics.includes(t));
+
       const question = await ProblemGenerationService.generateProblem({
         topics,
+        topicId: resolvedTopicId,
+        secondaryTopicIds,
+        subTopics: normalizedSubTopics,
         domain,
         difficultyLevel,
         questionType,
-        assessmentType,
+        assessmentType: assessmentType,
         createdBy: userId,
         // Note: scenarioArchetypeId is handled internally by ProblemGenerationService
         // Users don't need to be aware of it
@@ -386,11 +572,13 @@ module.exports = {
         });
       }
 
-      // REQUIRED: Grade (1-12)
-      if (!questionData.grade || typeof questionData.grade !== 'number' || questionData.grade < 1 || questionData.grade > 12) {
+      // REQUIRED: Grade code (e.g. 'GRADE_6', 'UNDERGRAD_YEAR_1')
+      const Grading = require('../utils/grading');
+      const validGradeCodes = Grading.GRADES.map(g => g.code);
+      if (!questionData.grade || !validGradeCodes.includes(questionData.grade)) {
         return res.status(400).json({
           error: 'Validation failed',
-          message: 'grade is required and must be between 1 and 12',
+          message: `grade is required and must be a valid grade code (e.g. 'GRADE_6', 'UNDERGRAD_YEAR_1'). Valid values: ${validGradeCodes.join(', ')}`,
         });
       }
 
@@ -403,7 +591,6 @@ module.exports = {
       }
 
       // Validate and convert expertise to difficulty level
-      const Grading = require('../utils/grading');
       const validExpertise = Grading.PROFICIENCIES;
       const normalizedExpertise = questionData.expertise.charAt(0).toUpperCase() + questionData.expertise.slice(1).toLowerCase();
       
@@ -869,8 +1056,9 @@ module.exports = {
   getQuestion: async function (req, res) {
     try {
       const questionId = req.param('id');
-      const userId = req.user.id;
-      const userRole = req.user.role;
+      const isAuthenticated = req.user !== undefined;
+      const userId   = isAuthenticated ? req.user.id   : null;
+      const userRole = isAuthenticated ? req.user.role : 'public';
 
       // Find question
       const question = await Question.findOne({ id: questionId });
@@ -941,53 +1129,68 @@ module.exports = {
    *
    * GET /api/questions
    *
-   * AUTHORIZATION: All authenticated users
+   * AUTHORIZATION: Public (shows only public questions) or Authenticated (shows based on role)
    *
    * QUERY PARAMETERS:
    * - domain: Filter by domain
    * - topics: Filter by topics (comma-separated)
+   * - topicId: Filter by specific topic ID
+   * - grade: Filter by grade level
+   * - subTopic: Filter by sub-topic name
    * - difficultyMin: Minimum difficulty (1-60)
    * - difficultyMax: Maximum difficulty (1-60)
    * - type: Question type
-   * - status: Question status (educators/admins only)
-   * - visibility: Question visibility (educators/admins only)
-   * - createdBy: Filter by creator (educators/admins only)
-   * - limit: Number of results (default: 20, max: 100)
-   * - skip: Number to skip (pagination)
+   * - status: Question status (authenticated users only)
+   * - visibility: Question visibility (authenticated users only)
+   * - createdBy: Filter by creator (authenticated users only)
+   * - page: Page number (default: 1)
+   * - limit: Number of results per page (default: 20, max: 100)
    *
    * RESPONSE:
    * {
    *   questions: [ ... ],
-   *   total: 42,
-   *   limit: 20,
-   *   skip: 0
+   *   pagination: {
+   *     total: 42,
+   *     page: 1,
+   *     limit: 20,
+   *     totalPages: 3
+   *   }
    * }
    */
   listQuestions: async function (req, res) {
     try {
-      const userId = req.user.id;
-      const userRole = req.user.role;
+      // Check if user is authenticated (optional)
+      const isAuthenticated = req.user && req.user.id;
+      const userId = isAuthenticated ? req.user.id : null;
+      const userRole = isAuthenticated ? req.user.role : 'public';
 
       // Parse query parameters
       const {
         domain,
         topics,
+        topicId,
+        grade,
+        subTopic,
         difficultyMin,
         difficultyMax,
         type,
         status,
         visibility,
         createdBy,
+        page = 1,
         limit = 20,
-        skip = 0,
       } = req.query;
 
       // Build query criteria
       let criteria = {};
 
       // Role-based visibility filtering
-      if (userRole === 'student') {
-        // Students see: public active questions OR their own questions OR questions they attempted
+      if (!isAuthenticated) {
+        // Public users see only: public active questions
+        criteria.visibility = 'public';
+        criteria.status = 'active';
+      } else if (userRole === 'student') {
+        // Students see: public active questions OR their own questions
         criteria.or = [
           { visibility: 'public', status: 'active' },
           { createdBy: userId },
@@ -1003,13 +1206,45 @@ module.exports = {
       // Admins see everything (no visibility filter)
 
       // Apply filters
-      if (domain) {
-        criteria.domain = { contains: domain };
+
+      // topicId: exact match on primary topic
+      if (topicId) {
+        criteria.topicId = topicId;
       }
 
+      // grade: maps to targetGrade (grade code string from grading.js) in the Question model.
+      // Accepts either a grade code ("GRADE_6") or a numeric order ("6" / 6).
+      if (grade) {
+        const numericOrder = parseInt(grade, 10);
+        if (!isNaN(numericOrder)) {
+          // Numeric grade order → look up the code (e.g. 6 → "GRADE_6")
+          const gradeEntry = Grading.GRADES.find(g => g.order === numericOrder);
+          criteria.targetGrade = gradeEntry ? gradeEntry.code : grade;
+        } else {
+          // Already a code string — use as-is
+          criteria.targetGrade = grade;
+        }
+      }
+
+      // subTopic: model stores subTopics as a JSON array;
+      // passing a scalar to Waterline/MongoDB queries "array contains value"
+      if (subTopic) {
+        criteria.subTopics = subTopic;
+      }
+
+      // topics: search across secondaryTopicIds array
       if (topics) {
         const topicList = topics.split(',').map(t => t.trim());
-        criteria.topics = { contains: topicList };
+        // For a single extra topic use direct equality (array contains);
+        // for multiple, we can only filter on the first in standard Waterline
+        if (topicList.length === 1) {
+          criteria.secondaryTopicIds = topicList[0];
+        }
+      }
+
+      // domain is not a Question model attribute — filter via tags instead
+      if (domain) {
+        criteria.tags = { contains: domain };
       }
 
       if (difficultyMin || difficultyMax) {
@@ -1022,8 +1257,8 @@ module.exports = {
         criteria.type = type;
       }
 
-      // Educators/Admins only filters
-      if (['educator', 'admin'].includes(userRole)) {
+      // Educators/Admins only filters (authenticated users only)
+      if (isAuthenticated && ['educator', 'admin'].includes(userRole)) {
         if (status) {
           criteria.status = status;
         }
@@ -1036,8 +1271,9 @@ module.exports = {
       }
 
       // Validate and limit pagination
+      const parsedPage = Math.max(parseInt(page) || 1, 1);
       const parsedLimit = Math.min(parseInt(limit) || 20, 100);
-      const parsedSkip = parseInt(skip) || 0;
+      const parsedSkip = (parsedPage - 1) * parsedLimit;
 
       // Query questions
       const questions = await Question.find({
@@ -1049,12 +1285,18 @@ module.exports = {
 
       // Get total count
       const total = await Question.count(criteria);
+      const totalPages = Math.ceil(total / parsedLimit);
 
       return res.json({
-        questions: questions,
-        total: total,
-        limit: parsedLimit,
-        skip: parsedSkip,
+        questions,
+        pagination: {
+          total,
+          page: parsedPage,
+          limit: parsedLimit,
+          totalPages,
+          hasNext: parsedPage < totalPages,
+          hasPrev: parsedPage > 1,
+        },
       });
 
     } catch (error) {
@@ -1062,6 +1304,217 @@ module.exports = {
       return res.status(500).json({
         error: 'Retrieval failed',
         message: 'An error occurred while retrieving questions',
+      });
+    }
+  },
+
+  // ========================================================================
+  // ANSWER SUBMISSION
+  // ========================================================================
+
+  /**
+   * Submit an answer to a question
+   *
+   * POST /api/question/:id/attempt
+   *
+   * REQUEST BODY:
+   * {
+   *   answer: {
+   *     selectedId?: string,                 // multiple-choice
+   *     selectedIds?: string[],              // multiple-select
+   *     boolValue?: boolean,                 // true-false
+   *     text?: string,                       // short-answer, essay, fill-blank, scenario, …
+   *     numericValue?: string,               // numeric
+   *     matchPairs?: Record<string, string>, // matching: promptId → responseId
+   *     sequence?: string[],                 // ordering
+   *     code?: string,                       // code*
+   *   },
+   *   solutionText?: string,     // optional override for human-readable summary
+   *   timeSpentSeconds?: number, // seconds the student spent on the question
+   *   startedAt?: string,        // ISO date string when the question was opened
+   * }
+   *
+   * RESPONSE:
+   * {
+   *   success: true,
+   *   attemptId: string,
+   *   attemptNumber: number,
+   *   message: string,
+   * }
+   */
+  submitAnswer: async function (req, res) {
+    try {
+      if (!req.user || !req.user.id) {
+        return res.status(401).json({
+          error: 'Authentication required',
+          message: 'You must be logged in to submit an answer',
+        });
+      }
+
+      const userId     = req.user.id;
+      const questionId = req.params.id;
+      const { answer, solutionText, timeSpentSeconds, startedAt } = req.body;
+
+      // Validate question exists and is active
+      const question = await Question.findOne({ id: questionId });
+      if (!question) {
+        return res.status(404).json({
+          error: 'Not found',
+          message: 'Question not found',
+        });
+      }
+
+      if (question.status !== 'active') {
+        return res.status(400).json({
+          error: 'Invalid question',
+          message: 'This question is not currently active',
+        });
+      }
+
+      // Validate answer object provided
+      if (!answer || typeof answer !== 'object') {
+        return res.status(400).json({
+          error: 'Validation failed',
+          message: 'answer is required and must be an object',
+        });
+      }
+
+      // Build structuredAnswers based on question type
+      let structuredAnswers = {};
+      const qType = question.type;
+
+      switch (qType) {
+        case 'multiple-choice': {
+          if (!answer.selectedId) {
+            return res.status(400).json({ error: 'Validation failed', message: 'selectedId is required for multiple-choice questions' });
+          }
+          const opt = (question.answerOptions || []).find(o => o.id === answer.selectedId);
+          structuredAnswers = { selectedId: answer.selectedId, selectedText: opt ? opt.text : '' };
+          break;
+        }
+        case 'multiple-select': {
+          if (!Array.isArray(answer.selectedIds) || answer.selectedIds.length === 0) {
+            return res.status(400).json({ error: 'Validation failed', message: 'selectedIds is required for multiple-select questions' });
+          }
+          const opts = (question.answerOptions || []).filter(o => answer.selectedIds.includes(o.id));
+          structuredAnswers = { selectedIds: answer.selectedIds, selectedTexts: opts.map(o => o.text) };
+          break;
+        }
+        case 'true-false': {
+          if (answer.boolValue === undefined || answer.boolValue === null) {
+            return res.status(400).json({ error: 'Validation failed', message: 'boolValue is required for true-false questions' });
+          }
+          structuredAnswers = { value: Boolean(answer.boolValue) };
+          break;
+        }
+        case 'numeric': {
+          if (answer.numericValue === undefined || answer.numericValue === '') {
+            return res.status(400).json({ error: 'Validation failed', message: 'numericValue is required for numeric questions' });
+          }
+          structuredAnswers = {
+            value: parseFloat(answer.numericValue),
+            unit: answer.unit || '',
+            workShown: answer.workShown || '',
+          };
+          break;
+        }
+        case 'matching': {
+          if (!answer.matchPairs || typeof answer.matchPairs !== 'object') {
+            return res.status(400).json({ error: 'Validation failed', message: 'matchPairs is required for matching questions' });
+          }
+          structuredAnswers = {
+            pairs: Object.entries(answer.matchPairs).map(([promptId, responseId]) => ({ promptId, responseId })),
+          };
+          break;
+        }
+        case 'ordering': {
+          if (!Array.isArray(answer.sequence) || answer.sequence.length === 0) {
+            return res.status(400).json({ error: 'Validation failed', message: 'sequence is required for ordering questions' });
+          }
+          structuredAnswers = { sequence: answer.sequence };
+          break;
+        }
+        case 'code':
+        case 'code-completion':
+        case 'code-correction':
+        case 'code-review':
+        case 'debugging':
+        case 'refactoring': {
+          if (!answer.code) {
+            return res.status(400).json({ error: 'Validation failed', message: 'code is required for code questions' });
+          }
+          structuredAnswers = {
+            code: answer.code,
+            language: answer.language || question.language || 'unknown',
+            executionOutput: answer.executionOutput || '',
+          };
+          break;
+        }
+        default: {
+          // essay, short-answer, fill-blank, scenario, scenario-analysis, system-design, interactive
+          if (!answer.text) {
+            return res.status(400).json({ error: 'Validation failed', message: 'text is required for this question type' });
+          }
+          const words = answer.text.trim().split(/\s+/).filter(Boolean).length;
+          structuredAnswers = { text: answer.text, wordCount: words };
+          break;
+        }
+      }
+
+      // Build solution text (human-readable summary of the answer)
+      const resolvedSolutionText = solutionText || _buildSolutionText(qType, structuredAnswers);
+
+      // Get next attempt number via model custom method
+      const attemptNumber = await AnswerSnapshot.getNextAttemptNumber(userId, questionId);
+
+      // Build submission timestamps
+      const now = new Date().toISOString();
+      const submissionTimestamps = {
+        startedAt: startedAt || now,
+        submittedAt: now,
+        timeSpentSeconds: timeSpentSeconds || 0,
+      };
+
+      // Create the AnswerSnapshot record
+      const snapshot = await AnswerSnapshot.create({
+        problemId: questionId,
+        userId,
+        attemptNumber,
+        response: {
+          solutionText: resolvedSolutionText,
+          structuredAnswers,
+          selectedTechniques: [],
+          clarificationInteractions: [],
+          submissionTimestamps,
+        },
+        assessmentId: req.body.assessmentId || null,
+        responseType: 'traditional',
+        submissionStatus: 'submitted',
+        deviceInfo: {},
+        clientMetadata: {},
+      }).fetch();
+
+      // Fire-and-forget AI evaluation (non-blocking — do not await)
+      ResponseEvaluationService.evaluateResponse({ answerSnapshotId: snapshot.id })
+        .catch(err => sails.log.error('ResponseEvaluationService.evaluateResponse error (non-blocking):', err));
+
+      // Fire-and-forget cognitive pipeline: ThinkingProfileSnapshot → AdaptiveSkillUpdate
+      CognitiveProcessingService.enqueue(snapshot.id);
+
+      
+
+      return res.json({
+        success: true,
+        attemptId: snapshot.id,
+        attemptNumber: snapshot.attemptNumber,
+        message: 'Answer submitted successfully',
+      });
+
+    } catch (error) {
+      sails.log.error('Error in QuestionController.submitAnswer:', error);
+      return res.status(500).json({
+        error: 'Submission failed',
+        message: 'An error occurred while submitting your answer',
       });
     }
   },

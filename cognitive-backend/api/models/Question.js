@@ -26,6 +26,8 @@
  * @docs        :: https://sailsjs.com/docs/concepts/models-and-orm/models
  */
 
+const GradingUtil = require('../utils/grading');
+
 module.exports = {
 
   tableName: 'questions',
@@ -84,6 +86,13 @@ module.exports = {
         'ordering',
         'code',
         'scenario',
+        'code-completion', 
+        'code-correction', 
+        'code-review', 
+        'system-design',
+        'scenario-analysis', 
+        'debugging', 
+        'refactoring',
         'interactive',
       ],
       required: true,
@@ -552,6 +561,12 @@ module.exports = {
       defaultsTo: [],
     },
 
+    subTopics: {
+      type: 'json',
+      columnType: 'array',
+      defaultsTo: [],
+    },
+
     /**
      * Difficulty level (1-60)
      * 
@@ -560,8 +575,6 @@ module.exports = {
      */
     difficultyLevel: {
       type: 'number',
-      min: 1,
-      max: 60,
       required: true,
     },
 
@@ -583,14 +596,24 @@ module.exports = {
     },
 
     /**
-     * Target grade level (1-12)
-     * 
-     * Intended grade level for this question.
+     * Target grade level (grade code from grading.js GRADES registry)
+     *
+     * Replaces the old numeric 1-12 field.  Accepts any code from the
+     * GRADES array in api/utils/grading.js, covering school, undergrad,
+     * postgrad, and professional levels.
+     *
+     * Examples: 'GRADE_6', 'UNDERGRAD_YEAR_1', 'EARLY_PROFESSIONAL'
      */
     targetGrade: {
-      type: 'number',
-      min: 1,
-      max: 12,
+      type: 'string',
+      isIn: [
+        'GRADE_1', 'GRADE_2', 'GRADE_3', 'GRADE_4', 'GRADE_5',
+        'GRADE_6', 'GRADE_7', 'GRADE_8', 'GRADE_9', 'GRADE_10',
+        'GRADE_11', 'GRADE_12',
+        'UNDERGRAD_YEAR_1', 'UNDERGRAD_YEAR_2', 'UNDERGRAD_YEAR_3', 'UNDERGRAD_YEAR_4',
+        'POSTGRAD_YEAR_1', 'POSTGRAD_YEAR_2',
+        'EARLY_PROFESSIONAL', 'MID_PROFESSIONAL', 'SENIOR_PROFESSIONAL',
+      ],
       allowNull: true,
     },
 
@@ -618,6 +641,18 @@ module.exports = {
       type: 'json',
       columnType: 'array',
       defaultsTo: [],
+    },
+
+    resourcePolicy: {
+      type: 'json',
+      defaultsTo: {
+        allowCalculator: true,
+        allowFormulas: true,
+        allowInternet: false,
+        allowAI: false,
+        allowNotes: true,
+        mustShowWork: true
+      }
     },
 
     //  ╔═╗╦═╗╔═╗╔═╗╔╦╗╔═╗╦═╗  ╔╦╗╔═╗╔╦╗╔═╗
@@ -925,7 +960,7 @@ module.exports = {
     }
 
     // Validate answer options match question type
-    this._validateAnswerStructure(values);
+    Question._validateAnswerStructure(values);
 
     return proceed();
   },
@@ -936,15 +971,15 @@ module.exports = {
     const hasSignificantChange = Object.keys(valuesToSet).some(key => significantFields.includes(key));
 
     if (hasSignificantChange && !valuesToSet.version) {
-      valuesToSet.version = (this.version || 1) + 1;
+      valuesToSet.version = (valuesToSet.version || 1) + 1;
     }
 
     // Validate answer structure if changed
     if (valuesToSet.answerOptions || valuesToSet.correctAnswer || valuesToSet.type) {
-      this._validateAnswerStructure({
-        type: valuesToSet.type || this.type,
-        answerOptions: valuesToSet.answerOptions || this.answerOptions,
-        correctAnswer: valuesToSet.correctAnswer || this.correctAnswer,
+      Question._validateAnswerStructure({
+        type: valuesToSet.type,
+        answerOptions: valuesToSet.answerOptions,
+        correctAnswer: valuesToSet.correctAnswer,
       });
     }
 
@@ -997,18 +1032,24 @@ module.exports = {
 
   /**
    * Check if question is appropriate for grade level
-   * 
+   *
    * @param {Object} question - Question record
-   * @param {number} grade - Grade level (1-12)
+   * @param {string} gradeCode - Grade code from grading.js (e.g. 'GRADE_6')
    * @returns {boolean} Is appropriate?
    */
-  isAppropriateForGrade: function(question, grade) {
+  isAppropriateForGrade: function(question, gradeCode) {
     if (!question.targetGrade) {
       return true; // No restriction
     }
 
-    // Allow +/- 1 grade level flexibility
-    return Math.abs(question.targetGrade - grade) <= 1;
+    // Compare by numeric order from GRADES registry — allow +/- 1 level flexibility
+    try {
+      const questionOrder = GradingUtil.getGradeByCode(question.targetGrade).order;
+      const targetOrder   = GradingUtil.getGradeByCode(gradeCode).order;
+      return Math.abs(questionOrder - targetOrder) <= 1;
+    } catch (e) {
+      return false;
+    }
   },
 
   /**
@@ -1172,6 +1213,41 @@ module.exports = {
       totalEstimatedTime: children.reduce((sum, child) => sum + (child.estimatedTime || 0), 0),
       childCount: children.length,
     };
+  },
+
+  /**
+   * customToJSON
+   *
+   * Called by Waterline whenever a Question record is serialized to JSON
+   * (both single findOne and list find results, including res.json() responses).
+   *
+   * Enriches the record with human-readable grading context derived from
+   * difficultyLevel using GradingUtil.getGradeAndProficiency():
+   *
+   *   age             — age range string, e.g. "12-14"
+   *   stage           — learner stage, e.g. "SCHOOL", "UNDERGRAD"
+   *   proficiencyLevel — numeric level 1-5
+   *   proficiencyLabel — e.g. "Novice", "Competent", "Expert"
+   *
+   * These are virtual/computed fields — they are never stored in the DB.
+   */
+  customToJSON: function () {
+    const obj = Object.assign({}, this);
+
+    if (typeof obj.difficultyLevel === 'number') {
+      try {
+        const grading = GradingUtil.getGradeAndProficiency(obj.difficultyLevel);
+        obj.age              = grading.age;
+        obj.stage            = grading.stage;
+        obj.proficiencyLevel = grading.proficiencyLevel;
+        obj.proficiencyLabel = grading.proficiencyLabel;
+      } catch (e) {
+        // difficultyLevel out of valid range — skip enrichment gracefully
+        sails.log.warn(`Question.customToJSON: could not enrich difficultyLevel=${obj.difficultyLevel}: ${e.message}`);
+      }
+    }
+
+    return obj;
   },
 
 };

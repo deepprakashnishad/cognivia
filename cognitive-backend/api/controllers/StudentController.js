@@ -144,11 +144,13 @@ module.exports = {
       }
 
       // Validate specific fields
+      const Grading = require('../utils/grading');
+      const VALID_GRADE_CODES = Grading.GRADES.map(g => g.code);
       if (filteredUpdates.grade !== undefined) {
-        if (filteredUpdates.grade < 1 || filteredUpdates.grade > 12) {
+        if (!VALID_GRADE_CODES.includes(filteredUpdates.grade)) {
           return res.badRequest({
             error: 'Validation Error',
-            message: 'Grade must be between 1 and 12',
+            message: `Grade must be a valid grade code. Valid values: ${VALID_GRADE_CODES.join(', ')}`,
           });
         }
       }

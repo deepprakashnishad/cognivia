@@ -29,6 +29,10 @@ export const STUDENT_ROUTES = {
   DASHBOARD: '/student/dashboard',
   PROFILE: '/student/profile',
   
+  // Topics
+  TOPICS: '/student/topics',
+  TOPIC_DETAIL: (id: string) => `/student/topics/${id}`,
+  
   // Questions
   QUESTIONS: '/student/questions',
   GENERATE_QUESTION: '/student/questions/generate',

@@ -7,6 +7,15 @@
 
 require('dotenv').config();
 const bcrypt = require('bcrypt');
+const grading = require('../api/utils/grading');
+
+const toGradeCode = (grade) => {
+  const gradeEntry = grading.GRADES.find((entry) => entry.order === grade || entry.code === grade);
+  if (!gradeEntry) {
+    throw new Error(`Invalid grade. Expected grade order or code, got: ${grade}`);
+  }
+  return gradeEntry.code;
+};
 
 
 const students = [
@@ -16,7 +25,7 @@ const students = [
     lastName: 'Sharma',
     email: 'aarav.sharma@test.com',
     password: 'Test@123',
-    grade: 6,
+    gradeCode: 'GRADE_6',
     section: 'A',
     institution: 'Test School',
     location: 'Mumbai',
@@ -29,7 +38,7 @@ const students = [
     lastName: 'Patel',
     email: 'priya.patel@test.com',
     password: 'Test@123',
-    grade: 7,
+    gradeCode: 'GRADE_7',
     section: 'B',
     institution: 'Test School',
     location: 'Delhi',
@@ -42,7 +51,7 @@ const students = [
     lastName: 'Kumar',
     email: 'rohan.kumar@test.com',
     password: 'Test@123',
-    grade: 8,
+    gradeCode: 'GRADE_8',
     section: 'A',
     institution: 'Test School',
     location: 'Bangalore',
@@ -55,7 +64,7 @@ const students = [
     lastName: 'Singh',
     email: 'ananya.singh@test.com',
     password: 'Test@123',
-    grade: 9,
+    gradeCode: 'GRADE_9',
     section: 'C',
     institution: 'Test School',
     location: 'Pune',
@@ -68,7 +77,7 @@ const students = [
     lastName: 'Reddy',
     email: 'arjun.reddy@test.com',
     password: 'Test@123',
-    grade: 10,
+    gradeCode: 'GRADE_10',
     section: 'A',
     institution: 'Test School',
     location: 'Hyderabad',
@@ -81,7 +90,7 @@ const students = [
     lastName: 'Verma',
     email: 'diya.verma@test.com',
     password: 'Test@123',
-    grade: 12,
+    gradeCode: 'GRADE_12',
     section: 'B',
     institution: 'Test School',
     location: 'Chennai',
@@ -105,13 +114,11 @@ async function seedStudents() {
         continue;
       }
 
-      // Hash password
-      const hashedPassword = await bcrypt.hash(password, 10);
 
-      // Create AppUser (don't specify id, let MongoDB generate it)
+      // Create AppUser (let beforeCreate lifecycle hash password)
       const appUser = await AppUser.create({
         email,
-        password: hashedPassword,
+        password, // plain text, will be hashed by model
         emailVerified: true,
         authMethod: 'email',
         role: 'student',
@@ -124,7 +131,7 @@ async function seedStudents() {
       const student = await Student.create({
         userId: appUser.id,
         fullName: `${studentInfo.firstName} ${studentInfo.lastName}`,
-        grade: studentInfo.grade,
+        gradeCode: toGradeCode(studentInfo.gradeCode),
         school: studentInfo.institution,
         board: 'CBSE',  // Default board
         preferredLanguage: studentInfo.preferredLanguage,
@@ -139,7 +146,7 @@ async function seedStudents() {
         metadata: {}
       }).fetch();
 
-      console.log(`✅ Created Student: ${studentInfo.firstName} ${studentInfo.lastName} (Grade ${studentInfo.grade})`);
+      console.log(`✅ Created Student: ${studentInfo.firstName} ${studentInfo.lastName} (${studentInfo.gradeCode})`);
     }
 
     console.log('✨ Student seeding completed successfully!');

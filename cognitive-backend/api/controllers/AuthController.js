@@ -257,7 +257,6 @@ module.exports = {
   loginEmail: async function(req, res) {
     try {
       const { email, password } = req.body;
-
       // Validation
       if (!email || !password) {
         return res.badRequest({

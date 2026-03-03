@@ -60,6 +60,14 @@ module.exports = {
       const model = options.model || 'gpt-4';
       const temperature = options.temperature ?? 0.7;
       const maxTokens = options.maxTokens || 2000;
+
+      // Models that support response_format: json_object
+      const JSON_MODE_SUPPORTED_MODELS = [
+        'gpt-4o', 'gpt-4o-mini',
+        'gpt-4-turbo', 'gpt-4-turbo-preview', 'gpt-4-turbo-2024-04-09',
+        'gpt-3.5-turbo-1106', 'gpt-3.5-turbo-0125', 'gpt-3.5-turbo'
+      ];
+      const supportsJsonMode = JSON_MODE_SUPPORTED_MODELS.some(m => model.startsWith(m));
       
       const requestBody = {
         model: model,
@@ -77,11 +85,13 @@ module.exports = {
         max_tokens: maxTokens
       };
 
-      // Add response format if JSON requested
+      // Add response format if JSON requested and model supports it
       if (options.responseFormat === 'json') {
-        requestBody.response_format = { type: 'json_object' };
-        // Ensure prompt mentions JSON
-        if (!prompt.toLowerCase().includes('json')) {
+        if (supportsJsonMode) {
+          requestBody.response_format = { type: 'json_object' };
+        }
+        // Always instruct the model to respond with JSON (required for json_object mode too)
+        if (!requestBody.messages[0].content.toLowerCase().includes('json')) {
           requestBody.messages[0].content += ' Always respond with valid JSON.';
         }
       }

@@ -19,4 +19,21 @@ module.exports.policies = {
 
   // '*': true,
 
+  // Student Controller - All actions require authentication
+  StudentController: {
+    '*': 'isAuthenticated'
+  },
+
+  // Auth Controller - Some actions are public, others protected
+  AuthController: {
+    '*': true, // Public by default
+  },
+
+  // Question Controller - Protected except public read endpoints
+  QuestionController: {
+    '*': 'isAuthenticated',
+    listQuestions: true,
+    getQuestion: true,
+  },
+
 };
