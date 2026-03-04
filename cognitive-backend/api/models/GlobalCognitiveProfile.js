@@ -67,26 +67,36 @@ module.exports = {
      * Global cognitive skill scores (JSON)
      *
      * Domain-independent cognitive proficiency across five dimensions.
-     * All values are floats on the unified difficulty continuum:
-     *   1.0 → grading.getMaxScore()  (currently 1.0–105.0)
+     * Stores ONLY avgMaturity values (1–5 scale), updated via moving average.
      *
-     * Scores are initialised to 1.0 and converge asymptotically toward the
-     * student's demonstrated capability via AdaptiveSkillUpdateService.
-     * They are NEVER hard-capped; convergence ensures they stay bounded.
+     * CRITICAL: NO convergence math. NO difficultyScore multiplication.
+     * Pure maturity scale (1–5) moving average across all domains.
      *
      * Structure:
      * {
-     *   logicalReasoning:     <float>,  ← from ProblemFramingAccuracy technique
-     *   abstraction:          <float>,  ← from AbstractConceptUse technique
-     *   problemDecomposition: <float>,  ← from MultiStepDecomposition technique
-     *   patternRecognition:   <float>,  ← from PatternIdentification technique
-     *   analyticalDepth:      <float>   ← from DeepComparativeAnalysis technique
+     *   logicalReasoning:     <float 1-5>,
+     *   abstraction:          <float 1-5>,
+     *   problemDecomposition: <float 1-5>,
+     *   patternRecognition:   <float 1-5>,
+     *   analyticalDepth:      <float 1-5>
      * }
      */
     globalCognitive: {
       type: 'json',
       defaultsTo: {},
       columnName: 'global_cognitive',
+    },
+
+    /**
+     * Question count
+     *
+     * Total number of questions that have contributed to this global profile.
+     * Used for moving average calculation.
+     */
+    questionCount: {
+      type: 'number',
+      defaultsTo: 0,
+      columnName: 'question_count',
     },
 
     //  ╔╦╗╔═╔╦╗╔═╗╔╦╗╔═╗╔╦╗╔═╗

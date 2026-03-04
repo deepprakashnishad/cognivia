@@ -67,6 +67,8 @@ module.exports = {
       answerSnapshotId,
     });
 
+    const student = await Student.findOne({ userId: snapshot.userId });
+
     // ── Step 2: Resolve domain ─────────────────────────────────────────────
     const question = await Question.findOne({ id: snapshot.problemId });
     if (!question) {
@@ -111,15 +113,21 @@ module.exports = {
 
     // ── Step 5: Convergence-based adaptive update ──────────────────────────
     // Ensure StudentTopicSkill exists — create with baseline defaults if first
-    // encounter with this domain. Only studentId + topicId are required;
-    // all correctness fields default safely. cognitiveDifficultyScore starts
-    // null and is written below by AdaptiveSkillUpdateService.
+    // encounter with this domain.
+    // CRITICAL: Both difficulty fields MUST be initialized to grade baseline.
+    // They start at the same point, then diverge based on their update mechanisms:
+    //   - cognitiveDifficultyScore: updated by AdaptiveSkillUpdateService (cognitive)
+    //   - currentDifficultyLevel: updated by updateFromEvidence (correctness)
     let resolvedTopicSkill = studentTopicSkill;
     if (!resolvedTopicSkill) {
       try {
+        const Grading = require('../utils/grading');
+        const baselineSkill = Grading.getDifficultyScore(student.grade);
         resolvedTopicSkill = await StudentTopicSkill.create({
           studentId,
           topicId: domainId,
+          cognitiveDifficultyScore: baselineSkill,  // Cognitive: HOW student thinks
+          currentDifficultyLevel: baselineSkill,    // Correctness: HOW student performs
           lastUpdatedAt: new Date(),
         }).fetch();
         sails.log.info(

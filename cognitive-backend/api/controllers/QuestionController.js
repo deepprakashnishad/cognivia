@@ -256,8 +256,21 @@ module.exports = {
         });
 
         if (topicSkill) {
-          // Found topic skill record - use currentDifficultyLevel
-          difficultyLevel = topicSkill.currentDifficultyLevel;
+          // Found topic skill record - use cognitiveDifficultyScore (source of truth)
+          // This is maintained by AdaptiveSkillUpdateService via convergence math
+          if (topicSkill.cognitiveDifficultyScore != null) {
+            difficultyLevel = topicSkill.cognitiveDifficultyScore;
+          } else {
+            // Fallback to grade baseline if not yet computed
+            sails.log.warn(
+              `Student ${userId}: StudentTopicSkill found but cognitiveDifficultyScore is null ` +
+              `for topic=${primaryTopic}, using grade baseline`
+            );
+            grade = grade || studentProfile.grade;
+            expertise = 'Novice';
+            const Grading = require('../utils/grading');
+            difficultyLevel = Grading.getDifficultyScore(grade, expertise);
+          }
           
           // Derive grade and expertise from difficulty level
           const { gradeCode, stage, proficiencyLabel } = utils.Grading.getGradeAndProficiency(difficultyLevel);
@@ -1515,6 +1528,90 @@ module.exports = {
       return res.status(500).json({
         error: 'Submission failed',
         message: 'An error occurred while submitting your answer',
+      });
+    }
+  },
+
+  // ========================================================================
+  // ANSWER PROCESSING
+  // ========================================================================
+
+  /**
+   * Process answer evaluation and cognitive pipeline for an existing answer snapshot
+   *
+   * POST /api/question/process-answer/:answerSnapshotId
+   *
+   * AUTHORIZATION: Authenticated users (student who submitted, educators, admins)
+   *
+   * DESCRIPTION:
+   * Triggers the AI evaluation and cognitive processing pipeline for an answer snapshot.
+   * This is useful for:
+   * - Re-processing answers after system updates
+   * - Manual triggering of evaluation for failed attempts
+   * - Testing and debugging evaluation logic
+   *
+   * RESPONSE:
+   * {
+   *   success: true,
+   *   message: 'Answer processing initiated',
+   *   answerSnapshotId: string
+   * }
+   */
+  processAnswer: async function (req, res) {
+    try {
+      if (!req.user || !req.user.id) {
+        return res.status(401).json({
+          error: 'Authentication required',
+          message: 'You must be logged in to process answers',
+        });
+      }
+
+      const userId = req.user.id;
+      const userRole = req.user.role;
+      const answerSnapshotId = req.params.answerSnapshotId || req.body.answerSnapshotId;
+
+      // Validate answerSnapshotId provided
+      if (!answerSnapshotId) {
+        return res.status(400).json({
+          error: 'Validation failed',
+          message: 'answerSnapshotId is required',
+        });
+      }
+
+      // Find the answer snapshot
+      const snapshot = await AnswerSnapshot.findOne({ id: answerSnapshotId });
+      
+      if (!snapshot) {
+        return res.status(404).json({
+          error: 'Not found',
+          message: 'Answer snapshot not found',
+        });
+      }
+
+      // Authorization: Only the student who submitted, educators, or admins can process
+      if (snapshot.userId !== userId && !['educator', 'admin'].includes(userRole)) {
+        return res.status(403).json({
+          error: 'Forbidden',
+          message: 'You do not have permission to process this answer',
+        });
+      }
+
+      // Fire-and-forget cognitive pipeline: ThinkingProfileSnapshot → AdaptiveSkillUpdate
+      CognitiveProcessingService.enqueue(snapshot.id);
+
+      sails.log.info(`Answer processing initiated for snapshot ${snapshot.id} by user ${userId}`);
+
+      return res.json({
+        success: true,
+        message: 'Answer processing initiated',
+        answerSnapshotId: snapshot.id,
+      });
+
+    } catch (error) {
+      sails.log.error('Error in QuestionController.processAnswer:', error);
+      return res.status(500).json({
+        error: 'Processing failed',
+        message: 'An error occurred while processing the answer',
       });
     }
   },

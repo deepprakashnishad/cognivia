@@ -101,7 +101,7 @@ module.exports = {
      */
     difficultyRange: {
       type: 'json',
-      defaultsTo: { min: 1, max: 60 },
+      defaultsTo: { min: 1, max: 105 },
     },
 
     /**
@@ -111,7 +111,7 @@ module.exports = {
      */
     gradeRange: {
       type: 'json',
-      defaultsTo: { min: 6, max: 12 },
+      defaultsTo: { min: 1, max: 21 },
     },
 
     /**

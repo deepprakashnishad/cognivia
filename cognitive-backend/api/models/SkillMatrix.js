@@ -34,13 +34,42 @@ module.exports = {
     },
 
     /**
-     * Grade level (6-12)
+     * Grade level (GRADE_1, GRADE_6, GRADE_12, etc.)
      */
     grade: {
+      type: 'string',
+      required: true,
+    },
+
+    /**
+     * Grade order (numeric position in grading system)
+     * Examples: 1, 8, 20, 24
+     * Used for sorting and progression logic
+     */
+    gradeOrder: {
       type: 'number',
       required: true,
-      min: 6,
-      max: 12,
+      columnName: 'grade_order',
+    },
+
+    /**
+     * Educational stage
+     * Values: SCHOOL, UNDERGRAD, PROFESSIONAL
+     */
+    stage: {
+      type: 'string',
+      required: true,
+      isIn: ['SCHOOL', 'UNDERGRAD', 'PROFESSIONAL'],
+    },
+
+    /**
+     * Educational board (optional)
+     * Examples: 'CBSE', 'ICSE', 'IB', 'STATE'
+     * If not specified, applies universally
+     */
+    board: {
+      type: 'string',
+      allowNull: true,
     },
 
     /**
@@ -164,6 +193,40 @@ module.exports = {
     isActive: {
       type: 'boolean',
       defaultsTo: true,
+    },
+
+    /**
+     * Review status of this skill matrix entry
+     * Tracks whether content has been reviewed and approved
+     * Values: 'draft', 'pending', 'approved', 'rejected'
+     */
+    reviewStatus: {
+      type: 'string',
+      isIn: ['draft', 'pending', 'approved', 'rejected'],
+      defaultsTo: 'draft',
+      columnName: 'review_status',
+    },
+
+    /**
+     * Version number for this skill matrix entry
+     * Incremented when content is updated
+     * Helps track changes and curriculum evolution
+     */
+    version: {
+      type: 'number',
+      defaultsTo: 1,
+    },
+
+    /**
+     * Source/creator of this skill matrix entry
+     * Values: 'manual', 'ai', 'imported', 'seeder'
+     * Tracks provenance for quality control
+     */
+    generatedBy: {
+      type: 'string',
+      isIn: ['manual', 'ai', 'imported', 'seeder'],
+      defaultsTo: 'manual',
+      columnName: 'generated_by',
     },
 
     /**

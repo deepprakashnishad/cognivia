@@ -9,14 +9,14 @@
  * │           layer.  Created per answer attempt.  NEVER mutated here.      │
  * ├─────────────────────────────────────────────────────────────────────────┤
  * │  LAYER B  AdaptiveSkillUpdateService — consumes Layer A signals and     │
- * │           applies convergence-based updates to THREE mutable targets:   │
+ * │           applies updates to THREE mutable targets:                     │
  * │                                                                         │
- * │    1. GlobalCognitiveProfile   (domain-independent, rate 0.15)          │
- * │    2. StudentTopicSkill        (cognitive portion only,  rate 0.20)     │
- * │    3. DomainCognitiveOverlay   (domain-scoped,           rate 0.18)     │
+ * │    1. GlobalCognitiveProfile   (moving average, maturity scale 1-5)     │
+ * │    2. StudentTopicSkill        (convergence, 1-getMaxScore() lattice)  │
+ * │    3. DomainCognitiveOverlay   (moving average, maturity scale 1-5)     │
  * └─────────────────────────────────────────────────────────────────────────┘
  *
- * CONVERGENCE FORMULA (per cognitive skill dimension):
+ * CONVERGENCE FORMULA (StudentTopicSkill only):
  *
  *   gap            = difficultyScore - currentSkill
  *   rateMultiplier = 1.2 if gap > GAP_THRESHOLD   (student below question)
@@ -25,15 +25,38 @@
  *   adjustedRate   = baseRate × rateMultiplier
  *   maturityWeight = avgMaturityLevel / 5
  *   S_new          = S + gap × adjustedRate × maturityWeight
+ *   S_bounded      = max(1, min(getMaxScore(), round(S_new)))
  *
- * No hard caps. No direct assignment. Asymptotic convergence only.
- * All scores remain floats.
+ *   Used ONLY for StudentTopicSkill.currentDifficultyLevel (1–getMaxScore() lattice scale).
+ *   Academic metadata (grade, proficiency) derived at retrieval via:
+ *   GradingUtil.getGradeAndProficiency(currentDifficultyLevel)
  *
- * STRICT SEPARATION:
- * This service MUST NOT touch any correctness-based field:
- *   currentDifficultyLevel, masteryPercentage, skillLevel, streakData,
- *   evidenceWindow, progressionHistory, recommendedDifficulty.
- * ThinkingProfileSnapshot is never mutated.
+ * MOVING AVERAGE FORMULA (GlobalCognitiveProfile, DomainCognitiveOverlay):
+ *
+ *   Stores ONLY avgMaturity (1–5 scale).
+ *
+ *   First question (count = 0):
+ *     S = snapshotAvgMaturity  (1–5)
+ *
+ *   Subsequent questions (count > 0):
+ *     S_new = (S_prev × count + snapshotAvgMaturity) / (count + 1)
+ *
+ *   Values remain strictly within 1–5 range (maturity scale).
+ *   No difficultyScore multiplication. No convergence math.
+ *
+ * STUDENTTOPICSKILL UPDATE SCOPE:
+ * This service updates cognitive and evidence fields on StudentTopicSkill:
+ *   ✓ currentDifficultyLevel (convergence math, 1–getMaxScore() lattice scale)
+ *   ✓ evidenceWindow (cumulative tracking: attempts, correctness, difficulty)
+ *   ✓ confidenceScore, confidenceBand (derived from evidence)
+ *   ✓ masteryPercentage, progressionReadiness (derived from evidence)
+ *   ✓ recommendedDifficulty (discrete lattice steps)
+ *   ✓ streakData (consecutive correctness tracking)
+ *   ✓ lastAssessmentAt (timestamp)
+ *
+ * Academic metadata (grade, proficiency, age, stage) is NEVER stored.
+ * It must be derived at retrieval time using:
+ *   GradingUtil.getGradeAndProficiency(currentDifficultyLevel)
  *
  * EXAMPLE FLOW:
  *   // After ThinkingProfileSnapshot is created and StudentTopicSkill fetched:
@@ -119,42 +142,124 @@ module.exports = {
   // ── Individual update methods ─────────────────────────────────────────────
 
   /**
-   * Update GlobalCognitiveProfile via convergence math.
+   * Update GlobalCognitiveProfile via moving average of maturity values.
    *
-   * Updates each cognitive skill dimension for which at least one mapped
-   * technique has a maturity signal in the snapshot.  Skills with no signal
-   * in this snapshot are left unchanged.
+   * CRITICAL: Stores ONLY avgMaturity (1–5 scale).
+   * NO convergence math. NO difficultyScore multiplication.
+   * Identical logic to DomainCognitiveOverlay but aggregates across ALL domains.
    *
-   * Base learning rate: 0.15
+   * FIRST QUESTION (questionCount === 0):
+   *   globalSkill = snapshotAvgMaturity  (1–5)
+   *
+   * SUBSEQUENT QUESTIONS (questionCount > 0):
+   *   globalSkill = (previous × count + snapshotAvgMaturity) / (count + 1)
+   *
+   * Values remain strictly within 1–5 range (maturity scale).
    *
    * @param {Object} globalProfile    - GlobalCognitiveProfile record
    * @param {Object} snapshot         - ThinkingProfileSnapshot record
-   * @param {number} difficultyScore  - 1–getMaxScore()
+   * @param {number} difficultyScore  - 1–getMaxScore() (unused, kept for API consistency)
    * @returns {Promise<Object>} Updated GlobalCognitiveProfile record
    */
   updateGlobalCognitive: async function(globalProfile, snapshot, difficultyScore) {
-    const signals      = this._extractCognitiveSignals(snapshot);
-    const currentSkills = this._ensureFullSkillSet(globalProfile.globalCognitive);
-    const updatedSkills = this._applyCognitiveSkillUpdates(
-      currentSkills,
-      signals,
-      difficultyScore,
-      LEARNING_RATE_GLOBAL
-    );
+    const signals       = this._extractCognitiveSignals(snapshot);
+    const questionCount = globalProfile.questionCount || 0;
+    const currentSkills = globalProfile.globalCognitive || {};
+    const updatedSkills = {};
+
+    // Process each cognitive skill dimension
+    for (const skill of cognitiveSkillMapping.COGNITIVE_SKILLS) {
+      const signal = signals[skill];
+      
+      if (!signal) {
+        // No evidence for this skill in this snapshot — pass through unchanged
+        if (typeof currentSkills[skill] === 'number') {
+          updatedSkills[skill] = currentSkills[skill];
+        }
+        continue;
+      }
+
+      // CRITICAL: Use avgMaturity directly (1–5 scale)
+      const snapshotAvgMaturity = signal.avgMaturity;
+
+      if (questionCount === 0) {
+        // FIRST QUESTION: Initialize directly from snapshot maturity
+        updatedSkills[skill] = snapshotAvgMaturity;
+      } else {
+        // SUBSEQUENT QUESTIONS: Moving average of maturity values
+        const previousValue = typeof currentSkills[skill] === 'number'
+          ? currentSkills[skill]
+          : snapshotAvgMaturity;
+        
+        updatedSkills[skill] = (previousValue * questionCount + snapshotAvgMaturity) / (questionCount + 1);
+      }
+
+      // Sanity check: Ensure values stay within 1-5 range
+      if (updatedSkills[skill] < 1 || updatedSkills[skill] > 5) {
+        sails.log.warn(
+          `[AdaptiveSkillUpdateService] GlobalCognitive value out of range: ${skill} = ${updatedSkills[skill].toFixed(2)}. ` +
+          `Clamping to 1-5 range.`
+        );
+        updatedSkills[skill] = Math.max(1, Math.min(5, updatedSkills[skill]));
+      }
+    }
 
     return await GlobalCognitiveProfile.updateOne({ id: globalProfile.id }).set({
       globalCognitive: updatedSkills,
+      questionCount:   questionCount + 1,
     });
   },
 
   /**
-   * Update StudentTopicSkill.cognitiveDifficultyScore via convergence math.
+   * Update StudentTopicSkill: unified difficulty AND evidence tracking.
    *
-   * Uses the average maturity across ALL techniques present in the snapshot
-   * as a single combined maturityWeight.
+   * DIFFICULTY UPDATE (convergence math):
+   * - currentDifficultyLevel updated via convergence with maturityWeight
+   * - Bounded to lattice range: 1 → GradingUtil.getMaxScore()
+   * - NO grade/proficiency storage (derived at retrieval time)
    *
-   * STRICT ISOLATION: Only `cognitiveDifficultyScore` is written.
-   * currentDifficultyLevel and all other correctness fields are untouched.
+   * EVIDENCE UPDATE (cumulative tracking):
+   * - evidenceWindow.totalAttempts += 1
+   * - evidenceWindow.correctCount += (isCorrect ? 1 : 0)
+   * - evidenceWindow.recentAttempts += 1
+   * - evidenceWindow.recentCorrectCount += (isCorrect ? 1 : 0)
+   * - evidenceWindow.averageDifficulty (running average)
+   * - evidenceWindow.difficultyRange.min/max
+   * - evidenceWindow.trendDirection (up/down/stable, requires 2+ attempts)
+   * - evidenceWindow.lastAttemptDate = now
+   *
+   * STREAK TRACKING:
+   * - streakData.currentStreak (increment if correct, reset to 0 if incorrect)
+   * - streakData.longestStreak (max ever achieved)
+   * - streakData.lastStreakDate = now
+   *
+   * DERIVED METRICS (statistically sound):
+   * 
+   * confidenceScore (0-100):
+   *   Linear growth based on evidence quantity.
+   *   Formula: min(100, (totalAttempts / 10) * 100)
+   *   1 attempt = 10, 5 attempts = 50, 10+ attempts = 100
+   * 
+   * confidenceBand:
+   *   0-30 = "low", 31-70 = "medium", 71-100 = "high"
+   * 
+   * masteryPercentage (0-100):
+   *   Simple correctness ratio: (correctCount / totalAttempts) * 100
+   * 
+   * progressionReadiness (gated by BOTH mastery AND confidence):
+   *   States: "not-ready" | "approaching" | "ready"
+   *   - totalAttempts < 3: "not-ready"
+   *   - masteryPercentage >= 85 AND confidenceScore >= 60: "ready"
+   *   - else: "approaching"
+   * 
+   * recommendedDifficulty (discrete lattice steps):
+   *   Only computed if confidenceScore >= 50
+   *   Based on masteryPercentage:
+   *     >= 85: increase by 1 step (currentDifficultyLevel + 1)
+   *     >= 70: maintain (currentDifficultyLevel)
+   *     >= 50: decrease by 1 step (currentDifficultyLevel - 1)
+   *     < 50:  decrease by 2 steps (currentDifficultyLevel - 2)
+   *   Always clamped to [1, getMaxScore()]
    *
    * Base learning rate: 0.20
    *
@@ -170,15 +275,25 @@ module.exports = {
     if (avgMaturity === null) {
       sails.log.verbose(
         `[AdaptiveSkillUpdateService] No techniques in snapshot ${snapshot.id}; ` +
-        `skipping StudentTopicSkill cognitive update`
+        `skipping StudentTopicSkill update`
       );
       return studentTopicSkill;
     }
 
-    const maturityWeight  = avgMaturity / 5;
-    const currentScore    = studentTopicSkill.cognitiveDifficultyScore
-      ?? cognitiveSkillMapping.DEFAULT_SKILL_VALUE;
-
+    const maturityWeight = avgMaturity / 5;
+    
+    // CRITICAL: currentDifficultyLevel MUST be initialized before convergence update
+    // Never default to 1 — missing score indicates initialization failure
+    if (studentTopicSkill.currentDifficultyLevel == null) {
+      throw new Error(
+        `StudentTopicSkill.currentDifficultyLevel not initialized for ` +
+        `studentId=${studentTopicSkill.studentId}, topicId=${studentTopicSkill.topicId}. ` +
+        `This must be set during StudentTopicSkill creation.`
+      );
+    }
+    
+    // ── DIFFICULTY UPDATE: Convergence math with lattice bounds ────────────
+    const currentScore = studentTopicSkill.currentDifficultyLevel;
     const newScore = this.applyConvergenceUpdate(
       currentScore,
       difficultyScore,
@@ -186,41 +301,261 @@ module.exports = {
       maturityWeight
     );
 
-    // ← Only cognitiveDifficultyScore is written; all correctness fields intact
+    // LATTICE SAFETY: Clamp to valid range [1, getMaxScore()]
+    const MAX_SCORE = grading.getMaxScore();
+    const boundedScore = Math.max(1, Math.min(MAX_SCORE, Math.round(newScore)));
+
+    // ── EVIDENCE UPDATE: Fetch ResponseEvaluation for isCorrect ────────────
+    const responseEvaluation = await ResponseEvaluation.findOne({
+      answerSnapshotId: snapshot.answerSnapshotId
+    });
+
+    if (!responseEvaluation) {
+      sails.log.warn(
+        `[AdaptiveSkillUpdateService] ResponseEvaluation not found for ` +
+        `answerSnapshotId=${snapshot.answerSnapshotId}. Skipping evidence update.`
+      );
+      // Still update currentDifficultyLevel
+      if (currentScore !== boundedScore) {
+        return await StudentTopicSkill.updateOne({ id: studentTopicSkill.id }).set({
+          currentDifficultyLevel: boundedScore,
+        });
+      }
+      return studentTopicSkill;
+    }
+
+    const isCorrect = responseEvaluation.isCorrect === true;
+    const now = new Date();
+
+    // Get current evidence window or initialize
+    const evidenceWindow = studentTopicSkill.evidenceWindow || {
+      totalAttempts: 0,
+      recentAttempts: 0,
+      correctCount: 0,
+      recentCorrectCount: 0,
+      averageDifficulty: 0,
+      difficultyRange: { min: 0, max: 0 },
+      lastAttemptDate: null,
+      windowStartDate: null,
+      trendDirection: null,
+    };
+
+    // Get current streak data or initialize
+    const streakData = studentTopicSkill.streakData || {
+      currentStreak: 0,
+      longestStreak: 0,
+      lastStreakDate: null,
+    };
+
+    // Update evidence window
+    const totalAttempts = evidenceWindow.totalAttempts + 1;
+    const correctCount = evidenceWindow.correctCount + (isCorrect ? 1 : 0);
+    const recentAttempts = evidenceWindow.recentAttempts + 1;
+    const recentCorrectCount = evidenceWindow.recentCorrectCount + (isCorrect ? 1 : 0);
+
+    // Running average for averageDifficulty
+    const prevAvgDifficulty = evidenceWindow.averageDifficulty || 0;
+    const averageDifficulty = totalAttempts === 1
+      ? difficultyScore
+      : (prevAvgDifficulty * (totalAttempts - 1) + difficultyScore) / totalAttempts;
+
+    // Update difficulty range
+    const difficultyRange = {
+      min: evidenceWindow.difficultyRange?.min > 0
+        ? Math.min(evidenceWindow.difficultyRange.min, difficultyScore)
+        : difficultyScore,
+      max: Math.max(evidenceWindow.difficultyRange?.max || 0, difficultyScore),
+    };
+
+    // ── STREAK UPDATE ──────────────────────────────────────────────────────
+    let currentStreak, longestStreak;
+    if (isCorrect) {
+      currentStreak = (streakData.currentStreak || 0) + 1;
+      longestStreak = Math.max(streakData.longestStreak || 0, currentStreak);
+    } else {
+      currentStreak = 0;
+      longestStreak = streakData.longestStreak || 0;
+    }
+
+    const updatedStreakData = {
+      currentStreak,
+      longestStreak,
+      lastStreakDate: now.toISOString(),
+    };
+
+    // ── DERIVED METRICS: Statistically Sound Progression Logic ─────────────
+
+    // Constants for progression gates
+    const MIN_ATTEMPTS_FOR_FULL_CONFIDENCE = 10;
+    const MIN_EVIDENCE_THRESHOLD = 3;
+    const MASTERY_THRESHOLD = 85;
+    const CONFIDENCE_THRESHOLD = 60;
+    const MIN_CONFIDENCE_FOR_RECOMMENDATION = 50;
+
+    // 1. CONFIDENCE SCORE: Evidence-based reliability estimate
+    // Linear growth: 1 attempt = 10%, 10 attempts = 100%
+    const confidenceScore = Math.min(
+      100,
+      Math.round((totalAttempts / MIN_ATTEMPTS_FOR_FULL_CONFIDENCE) * 100)
+    );
+
+    // Confidence band thresholds
+    const confidenceBand = confidenceScore <= 30 ? 'low'
+      : confidenceScore <= 70 ? 'medium'
+      : 'high';
+
+    // 2. MASTERY PERCENTAGE: Simple correctness ratio
+    const masteryPercentage = totalAttempts > 0
+      ? Math.round((correctCount / totalAttempts) * 100)
+      : 0;
+
+    // 3. TREND DIRECTION: Requires at least 2 attempts
+    let trendDirection = null;
+    if (totalAttempts >= 2) {
+      const historicalCorrectRate = correctCount / totalAttempts;
+      const recentCorrectRate = recentCorrectCount / recentAttempts;
+      
+      if (recentCorrectRate > historicalCorrectRate) {
+        trendDirection = 'up';
+      } else if (recentCorrectRate < historicalCorrectRate) {
+        trendDirection = 'down';
+      } else {
+        trendDirection = 'stable';
+      }
+    }
+
+    // 4. PROGRESSION READINESS: Three states with evidence gates
+    let progressionReadiness;
+    if (totalAttempts < MIN_EVIDENCE_THRESHOLD) {
+      progressionReadiness = 'not-ready';
+    } else if (masteryPercentage >= MASTERY_THRESHOLD && confidenceScore >= CONFIDENCE_THRESHOLD) {
+      progressionReadiness = 'ready';
+    } else {
+      progressionReadiness = 'approaching';
+    }
+
+    // 5. RECOMMENDED DIFFICULTY: Discrete lattice steps
+    let recommendedDifficulty = null;
+    if (confidenceScore >= MIN_CONFIDENCE_FOR_RECOMMENDATION) {
+      if (masteryPercentage >= 85) {
+        // Advanced: increase by 1 lattice step
+        recommendedDifficulty = Math.min(MAX_SCORE, boundedScore + 1);
+      } else if (masteryPercentage >= 70) {
+        // Proficient: maintain current level
+        recommendedDifficulty = boundedScore;
+      } else if (masteryPercentage >= 50) {
+        // Developing: decrease by 1 step
+        recommendedDifficulty = Math.max(1, boundedScore - 1);
+      } else {
+        // Struggling: decrease by 2 steps
+        recommendedDifficulty = Math.max(1, boundedScore - 2);
+      }
+    }
+
+    const updatedEvidenceWindow = {
+      ...evidenceWindow,
+      totalAttempts,
+      correctCount,
+      recentAttempts,
+      recentCorrectCount,
+      averageDifficulty,
+      difficultyRange,
+      lastAttemptDate: now.toISOString(),
+      windowStartDate: evidenceWindow.windowStartDate || now.toISOString(),
+      trendDirection,
+    };
+
+    // ── TRANSACTIONAL UPDATE: Difficulty + Evidence + Derived ──────────────
     return await StudentTopicSkill.updateOne({ id: studentTopicSkill.id }).set({
-      cognitiveDifficultyScore: newScore,
+      currentDifficultyLevel: boundedScore,
+      evidenceWindow: updatedEvidenceWindow,
+      streakData: updatedStreakData,
+      confidenceScore,
+      confidenceBand,
+      masteryPercentage,
+      progressionReadiness,
+      recommendedDifficulty,
+      lastAssessmentAt: now,
     });
   },
 
   /**
-   * Update DomainCognitiveOverlay via convergence math.
+   * Update DomainCognitiveOverlay via moving average of maturity values.
    *
-   * Mirrors updateGlobalCognitive but scoped to a single domain and uses
-   * a different learning rate (0.18).  Also increments questionCount.
+   * CRITICAL: Overlay stores ONLY avgMaturity (1–5 scale).
+   * NO multiplication by difficultyScore.
+   * NO convergence math.
+   * NO maturityWeight conversion for storage.
    *
-   * Updates even for incorrect answers — domain cognitive growth is independent
-   * of correctness.
+   * FIRST QUESTION (questionCount === 0):
+   *   overlaySkill = snapshotAvgMaturity  (1–5)
    *
-   * Base learning rate: 0.18
+   * SUBSEQUENT QUESTIONS (questionCount > 0):
+   *   overlaySkill = (previous × count + snapshotAvgMaturity) / (count + 1)
+   *
+   * Overlay values remain strictly within 1–5 range (maturity scale).
    *
    * @param {Object} domainOverlay    - DomainCognitiveOverlay record
    * @param {Object} snapshot         - ThinkingProfileSnapshot record
-   * @param {number} difficultyScore  - 1–getMaxScore()
+   * @param {number} difficultyScore  - 1–getMaxScore() (unused, kept for API consistency)
    * @returns {Promise<Object>} Updated DomainCognitiveOverlay record
    */
   updateDomainOverlay: async function(domainOverlay, snapshot, difficultyScore) {
     const signals       = this._extractCognitiveSignals(snapshot);
-    const currentSkills = this._ensureFullSkillSet(domainOverlay.cognitiveSkills);
-    const updatedSkills = this._applyCognitiveSkillUpdates(
-      currentSkills,
-      signals,
-      difficultyScore,
-      LEARNING_RATE_DOMAIN_OVERLAY
-    );
+    const questionCount = domainOverlay.questionCount || 0;
+    const currentSkills = domainOverlay.cognitiveSkills || {};
+    const updatedSkills = {};
+
+    // Process each cognitive skill dimension
+    for (const skill of cognitiveSkillMapping.COGNITIVE_SKILLS) {
+      const signal = signals[skill];
+      
+      if (!signal) {
+        // No evidence for this skill in this snapshot — pass through unchanged
+        if (typeof currentSkills[skill] === 'number') {
+          updatedSkills[skill] = currentSkills[skill];
+        }
+        // If skill doesn't exist yet and no signal, leave it undefined (no default to 1)
+        continue;
+      }
+
+      // CRITICAL: Use avgMaturity directly (1–5 scale), NOT maturityWeight or difficultyScore
+      const snapshotAvgMaturity = signal.avgMaturity;
+
+      if (questionCount === 0) {
+        // FIRST QUESTION: Initialize directly from snapshot maturity
+        updatedSkills[skill] = snapshotAvgMaturity;
+        sails.log.verbose(
+          `[AdaptiveSkillUpdateService] DomainOverlay first init: ${skill} = ${snapshotAvgMaturity.toFixed(2)} (maturity scale 1-5)`
+        );
+      } else {
+        // SUBSEQUENT QUESTIONS: Moving average of maturity values
+        const previousValue = typeof currentSkills[skill] === 'number'
+          ? currentSkills[skill]
+          : snapshotAvgMaturity;  // If somehow missing, use new value as baseline
+        
+        updatedSkills[skill] = (previousValue * questionCount + snapshotAvgMaturity) / (questionCount + 1);
+        
+        sails.log.verbose(
+          `[AdaptiveSkillUpdateService] DomainOverlay update: ${skill} ` +
+          `${previousValue.toFixed(2)} → ${updatedSkills[skill].toFixed(2)} ` +
+          `(n=${questionCount + 1}, maturity scale 1-5)`
+        );
+      }
+
+      // Sanity check: Ensure values stay within 1-5 range (should naturally, but guard against bugs)
+      if (updatedSkills[skill] < 1 || updatedSkills[skill] > 5) {
+        sails.log.warn(
+          `[AdaptiveSkillUpdateService] DomainOverlay value out of range: ${skill} = ${updatedSkills[skill].toFixed(2)}. ` +
+          `Clamping to 1-5 range.`
+        );
+        updatedSkills[skill] = Math.max(1, Math.min(5, updatedSkills[skill]));
+      }
+    }
 
     return await DomainCognitiveOverlay.updateOne({ id: domainOverlay.id }).set({
       cognitiveSkills: updatedSkills,
-      questionCount:   (domainOverlay.questionCount || 0) + 1,
+      questionCount:   questionCount + 1,
     });
   },
 

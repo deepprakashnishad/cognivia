@@ -174,7 +174,7 @@ const topicsData = [
  */
 const logicalReasoningMatrix = [
   {
-    grade: 6,
+    grade: 'GRADE_6',
     topicName: 'Logical Reasoning',
     subTopics: [
       {
@@ -225,7 +225,7 @@ const logicalReasoningMatrix = [
     ]
   },
   {
-    grade: 8,
+    grade: 'GRADE_8',
     topicName: 'Logical Reasoning',
     subTopics: [
       {
@@ -260,7 +260,7 @@ const logicalReasoningMatrix = [
       'Evaluate strength of arguments'
     ],
     prerequisites: [
-      { grade: 6, subTopic: 'Basic If-Then Logic' }
+      { grade: 'GRADE_6', subTopic: 'Basic If-Then Logic' }
     ],
     difficultyRange: { min: 15, max: 30 },
     estimatedHours: 15,
@@ -278,7 +278,7 @@ const logicalReasoningMatrix = [
     ]
   },
   {
-    grade: 10,
+    grade: 'GRADE_10',
     topicName: 'Logical Reasoning',
     subTopics: [
       {
@@ -313,8 +313,8 @@ const logicalReasoningMatrix = [
       'Evaluate logical soundness of complex arguments'
     ],
     prerequisites: [
-      { grade: 8, subTopic: 'Multi-Step Reasoning' },
-      { grade: 8, subTopic: 'Identifying Logical Fallacies' }
+      { grade: 'GRADE_8', subTopic: 'Multi-Step Reasoning' },
+      { grade: 'GRADE_8', subTopic: 'Identifying Logical Fallacies' }
     ],
     difficultyRange: { min: 30, max: 50 },
     estimatedHours: 20,
@@ -332,7 +332,7 @@ const logicalReasoningMatrix = [
     ]
   },
   {
-    grade: 12,
+    grade: 'GRADE_12',
     topicName: 'Logical Reasoning',
     subTopics: [
       {
@@ -367,7 +367,7 @@ const logicalReasoningMatrix = [
       'Make sound decisions under uncertainty'
     ],
     prerequisites: [
-      { grade: 10, subTopic: 'Formal Logic & Symbolic Reasoning' }
+      { grade: 'GRADE_10', subTopic: 'Formal Logic & Symbolic Reasoning' }
     ],
     difficultyRange: { min: 45, max: 60 },
     estimatedHours: 25,
@@ -388,7 +388,7 @@ const logicalReasoningMatrix = [
 
 const patternRecognitionMatrix = [
   {
-    grade: 6,
+    grade: 'GRADE_6',
     topicName: 'Pattern Recognition',
     subTopics: [
       {
@@ -430,7 +430,7 @@ const patternRecognitionMatrix = [
     ]
   },
   {
-    grade: 9,
+    grade: 'GRADE_9',
     topicName: 'Pattern Recognition',
     subTopics: [
       {
@@ -457,7 +457,7 @@ const patternRecognitionMatrix = [
       'Apply patterns to automate solutions'
     ],
     prerequisites: [
-      { grade: 6, subTopic: 'Sequence Patterns' }
+      { grade: 'GRADE_6', subTopic: 'Sequence Patterns' }
     ],
     difficultyRange: { min: 20, max: 40 },
     estimatedHours: 15,
@@ -475,7 +475,7 @@ const patternRecognitionMatrix = [
     ]
   },
   {
-    grade: 11,
+    grade: 'GRADE_11',
     topicName: 'Pattern Recognition',
     subTopics: [
       {
@@ -502,7 +502,7 @@ const patternRecognitionMatrix = [
       'Apply pattern recognition to real-world systems'
     ],
     prerequisites: [
-      { grade: 9, subTopic: 'Data Pattern Analysis' }
+      { grade: 'GRADE_9', subTopic: 'Data Pattern Analysis' }
     ],
     difficultyRange: { min: 35, max: 55 },
     estimatedHours: 18,
@@ -523,7 +523,7 @@ const patternRecognitionMatrix = [
 
 const resourceOptimizationMatrix = [
   {
-    grade: 6,
+    grade: 'GRADE_6',
     topicName: 'Resource Optimization',
     subTopics: [
       {
@@ -566,7 +566,7 @@ const resourceOptimizationMatrix = [
     ]
   },
   {
-    grade: 8,
+    grade: 'GRADE_8',
     topicName: 'Resource Optimization',
     subTopics: [
       {
@@ -593,7 +593,7 @@ const resourceOptimizationMatrix = [
       'Make data-driven allocation decisions'
     ],
     prerequisites: [
-      { grade: 6, subTopic: 'Basic Trade-offs' }
+      { grade: 'GRADE_6', subTopic: 'Basic Trade-offs' }
     ],
     difficultyRange: { min: 15, max: 35 },
     estimatedHours: 15,
@@ -611,7 +611,7 @@ const resourceOptimizationMatrix = [
     ]
   },
   {
-    grade: 10,
+    grade: 'GRADE_10',
     topicName: 'Resource Optimization',
     subTopics: [
       {
@@ -638,7 +638,7 @@ const resourceOptimizationMatrix = [
       'Balance short and long-term goals'
     ],
     prerequisites: [
-      { grade: 8, subTopic: 'Multi-Constraint Optimization' }
+      { grade: 'GRADE_8', subTopic: 'Multi-Constraint Optimization' }
     ],
     difficultyRange: { min: 30, max: 50 },
     estimatedHours: 18,
@@ -659,7 +659,7 @@ const resourceOptimizationMatrix = [
 
 const systemDesignMatrix = [
   {
-    grade: 8,
+    grade: 'GRADE_8',
     topicName: 'System Design & Architecture',
     subTopics: [
       {
@@ -702,7 +702,7 @@ const systemDesignMatrix = [
     ]
   },
   {
-    grade: 10,
+    grade: 'GRADE_10',
     topicName: 'System Design & Architecture',
     subTopics: [
       {
@@ -729,7 +729,7 @@ const systemDesignMatrix = [
       'Justify design decisions'
     ],
     prerequisites: [
-      { grade: 8, subTopic: 'Problem Decomposition' }
+      { grade: 'GRADE_8', subTopic: 'Problem Decomposition' }
     ],
     difficultyRange: { min: 30, max: 55 },
     estimatedHours: 20,
@@ -747,7 +747,7 @@ const systemDesignMatrix = [
     ]
   },
   {
-    grade: 12,
+    grade: 'GRADE_12',
     topicName: 'System Design & Architecture',
     subTopics: [
       {
@@ -774,7 +774,7 @@ const systemDesignMatrix = [
       'Make architectural decisions with justification'
     ],
     prerequisites: [
-      { grade: 10, subTopic: 'Architecture Design' }
+      { grade: 'GRADE_10', subTopic: 'Architecture Design' }
     ],
     difficultyRange: { min: 45, max: 60 },
     estimatedHours: 25,
@@ -795,7 +795,7 @@ const systemDesignMatrix = [
 
 const criticalThinkingMatrix = [
   {
-    grade: 7,
+    grade: 'GRADE_7',
     topicName: 'Critical Thinking & Evaluation',
     subTopics: [
       {
@@ -838,7 +838,7 @@ const criticalThinkingMatrix = [
     ]
   },
   {
-    grade: 9,
+    grade: 'GRADE_9',
     topicName: 'Critical Thinking & Evaluation',
     subTopics: [
       {
@@ -865,7 +865,7 @@ const criticalThinkingMatrix = [
       'Construct stronger arguments'
     ],
     prerequisites: [
-      { grade: 7, subTopic: 'Fact vs Opinion' }
+      { grade: 'GRADE_7', subTopic: 'Fact vs Opinion' }
     ],
     difficultyRange: { min: 20, max: 40 },
     estimatedHours: 15,
@@ -883,7 +883,7 @@ const criticalThinkingMatrix = [
     ]
   },
   {
-    grade: 11,
+    grade: 'GRADE_11',
     topicName: 'Critical Thinking & Evaluation',
     subTopics: [
       {
@@ -910,7 +910,7 @@ const criticalThinkingMatrix = [
       'Make evidence-based conclusions'
     ],
     prerequisites: [
-      { grade: 9, subTopic: 'Argument Analysis' }
+      { grade: 'GRADE_9', subTopic: 'Argument Analysis' }
     ],
     difficultyRange: { min: 35, max: 55 },
     estimatedHours: 18,
@@ -931,7 +931,7 @@ const criticalThinkingMatrix = [
 
 const analyticalProblemSolvingMatrix = [
   {
-    grade: 6,
+    grade: 'GRADE_6',
     topicName: 'Analytical Problem Solving',
     subTopics: [
       {
@@ -974,7 +974,7 @@ const analyticalProblemSolvingMatrix = [
     ]
   },
   {
-    grade: 8,
+    grade: 'GRADE_8',
     topicName: 'Analytical Problem Solving',
     subTopics: [
       {
@@ -1001,7 +1001,7 @@ const analyticalProblemSolvingMatrix = [
       'Use structured approaches effectively'
     ],
     prerequisites: [
-      { grade: 6, subTopic: 'Solution Planning' }
+      { grade: 'GRADE_6', subTopic: 'Solution Planning' }
     ],
     difficultyRange: { min: 15, max: 35 },
     estimatedHours: 15,
@@ -1019,7 +1019,7 @@ const analyticalProblemSolvingMatrix = [
     ]
   },
   {
-    grade: 10,
+    grade: 'GRADE_10',
     topicName: 'Analytical Problem Solving',
     subTopics: [
       {
@@ -1046,7 +1046,7 @@ const analyticalProblemSolvingMatrix = [
       'Evaluate solution effectiveness'
     ],
     prerequisites: [
-      { grade: 8, subTopic: 'Systematic Problem Solving' }
+      { grade: 'GRADE_8', subTopic: 'Systematic Problem Solving' }
     ],
     difficultyRange: { min: 30, max: 50 },
     estimatedHours: 18,
@@ -1067,7 +1067,7 @@ const analyticalProblemSolvingMatrix = [
 
 const ethicalDecisionMakingMatrix = [
   {
-    grade: 8,
+    grade: 'GRADE_8',
     topicName: 'Ethical Decision Making',
     subTopics: [
       {
@@ -1110,7 +1110,7 @@ const ethicalDecisionMakingMatrix = [
     ]
   },
   {
-    grade: 10,
+    grade: 'GRADE_10',
     topicName: 'Ethical Decision Making',
     subTopics: [
       {
@@ -1137,7 +1137,7 @@ const ethicalDecisionMakingMatrix = [
       'Justify ethical decisions'
     ],
     prerequisites: [
-      { grade: 8, subTopic: 'Stakeholder Identification' }
+      { grade: 'GRADE_8', subTopic: 'Stakeholder Identification' }
     ],
     difficultyRange: { min: 30, max: 50 },
     estimatedHours: 15,
@@ -1155,7 +1155,7 @@ const ethicalDecisionMakingMatrix = [
     ]
   },
   {
-    grade: 12,
+    grade: 'GRADE_12',
     topicName: 'Ethical Decision Making',
     subTopics: [
       {
@@ -1182,7 +1182,7 @@ const ethicalDecisionMakingMatrix = [
       'Lead with ethical integrity'
     ],
     prerequisites: [
-      { grade: 10, subTopic: 'Ethical Frameworks' }
+      { grade: 'GRADE_10', subTopic: 'Ethical Frameworks' }
     ],
     difficultyRange: { min: 40, max: 60 },
     estimatedHours: 18,
@@ -1203,7 +1203,7 @@ const ethicalDecisionMakingMatrix = [
 
 const problemDecompositionMatrix = [
   {
-    grade: 6,
+    grade: 'GRADE_6',
     topicName: 'Problem Decomposition',
     subTopics: [
       {
@@ -1254,7 +1254,7 @@ const problemDecompositionMatrix = [
     ]
   },
   {
-    grade: 8,
+    grade: 'GRADE_8',
     topicName: 'Problem Decomposition',
     subTopics: [
       {
@@ -1289,7 +1289,7 @@ const problemDecompositionMatrix = [
       'Parallelize independent work'
     ],
     prerequisites: [
-      { grade: 6, subTopic: 'Finding Sub-Problems' }
+      { grade: 'GRADE_6', subTopic: 'Finding Sub-Problems' }
     ],
     difficultyRange: { min: 15, max: 35 },
     estimatedHours: 15,
@@ -1307,7 +1307,7 @@ const problemDecompositionMatrix = [
     ]
   },
   {
-    grade: 10,
+    grade: 'GRADE_10',
     topicName: 'Problem Decomposition',
     subTopics: [
       {
@@ -1342,7 +1342,7 @@ const problemDecompositionMatrix = [
       'Balance detail and complexity'
     ],
     prerequisites: [
-      { grade: 8, subTopic: 'Modular Thinking' }
+      { grade: 'GRADE_8', subTopic: 'Modular Thinking' }
     ],
     difficultyRange: { min: 30, max: 50 },
     estimatedHours: 20,
@@ -1360,7 +1360,7 @@ const problemDecompositionMatrix = [
     ]
   },
   {
-    grade: 12,
+    grade: 'GRADE_12',
     topicName: 'Problem Decomposition',
     subTopics: [
       {
@@ -1395,7 +1395,7 @@ const problemDecompositionMatrix = [
       'Balance flexibility and structure'
     ],
     prerequisites: [
-      { grade: 10, subTopic: 'Abstraction Layers' }
+      { grade: 'GRADE_10', subTopic: 'Abstraction Layers' }
     ],
     difficultyRange: { min: 45, max: 60 },
     estimatedHours: 25,
@@ -1416,7 +1416,7 @@ const problemDecompositionMatrix = [
 
 const abstractionGeneralizationMatrix = [
   {
-    grade: 6,
+    grade: 'GRADE_6',
     topicName: 'Abstraction & Generalization',
     subTopics: [
       {
@@ -1467,7 +1467,7 @@ const abstractionGeneralizationMatrix = [
     ]
   },
   {
-    grade: 8,
+    grade: 'GRADE_8',
     topicName: 'Abstraction & Generalization',
     subTopics: [
       {
@@ -1502,7 +1502,7 @@ const abstractionGeneralizationMatrix = [
       'Think in terms of abstractions'
     ],
     prerequisites: [
-      { grade: 6, subTopic: 'Extracting Simple Rules' }
+      { grade: 'GRADE_6', subTopic: 'Extracting Simple Rules' }
     ],
     difficultyRange: { min: 15, max: 35 },
     estimatedHours: 18,
@@ -1520,7 +1520,7 @@ const abstractionGeneralizationMatrix = [
     ]
   },
   {
-    grade: 10,
+    grade: 'GRADE_10',
     topicName: 'Abstraction & Generalization',
     subTopics: [
       {
@@ -1555,7 +1555,7 @@ const abstractionGeneralizationMatrix = [
       'Build theoretical frameworks'
     ],
     prerequisites: [
-      { grade: 8, subTopic: 'Creating General Algorithms' }
+      { grade: 'GRADE_8', subTopic: 'Creating General Algorithms' }
     ],
     difficultyRange: { min: 30, max: 50 },
     estimatedHours: 22,
@@ -1573,7 +1573,7 @@ const abstractionGeneralizationMatrix = [
     ]
   },
   {
-    grade: 12,
+    grade: 'GRADE_12',
     topicName: 'Abstraction & Generalization',
     subTopics: [
       {
@@ -1608,7 +1608,7 @@ const abstractionGeneralizationMatrix = [
       'Know when to abstract and when to be concrete'
     ],
     prerequisites: [
-      { grade: 10, subTopic: 'Designing Abstractions' }
+      { grade: 'GRADE_10', subTopic: 'Designing Abstractions' }
     ],
     difficultyRange: { min: 45, max: 60 },
     estimatedHours: 25,
@@ -1629,7 +1629,7 @@ const abstractionGeneralizationMatrix = [
 
 const structuredCommunicationMatrix = [
   {
-    grade: 6,
+    grade: 'GRADE_6',
     topicName: 'Structured Communication',
     subTopics: [
       {
@@ -1680,7 +1680,7 @@ const structuredCommunicationMatrix = [
     ]
   },
   {
-    grade: 8,
+    grade: 'GRADE_8',
     topicName: 'Structured Communication',
     subTopics: [
       {
@@ -1715,7 +1715,7 @@ const structuredCommunicationMatrix = [
       'Write clear technical explanations'
     ],
     prerequisites: [
-      { grade: 6, subTopic: 'Step-by-Step Explanation' }
+      { grade: 'GRADE_6', subTopic: 'Step-by-Step Explanation' }
     ],
     difficultyRange: { min: 15, max: 35 },
     estimatedHours: 15,
@@ -1733,7 +1733,7 @@ const structuredCommunicationMatrix = [
     ]
   },
   {
-    grade: 10,
+    grade: 'GRADE_10',
     topicName: 'Structured Communication',
     subTopics: [
       {
@@ -1768,7 +1768,7 @@ const structuredCommunicationMatrix = [
       'Communicate under pressure'
     ],
     prerequisites: [
-      { grade: 8, subTopic: 'Audience-Aware Communication' }
+      { grade: 'GRADE_8', subTopic: 'Audience-Aware Communication' }
     ],
     difficultyRange: { min: 30, max: 50 },
     estimatedHours: 20,
@@ -1786,7 +1786,7 @@ const structuredCommunicationMatrix = [
     ]
   },
   {
-    grade: 12,
+    grade: 'GRADE_12',
     topicName: 'Structured Communication',
     subTopics: [
       {
@@ -1821,7 +1821,7 @@ const structuredCommunicationMatrix = [
       'Influence and persuade stakeholders'
     ],
     prerequisites: [
-      { grade: 10, subTopic: 'Technical Presentation' }
+      { grade: 'GRADE_10', subTopic: 'Technical Presentation' }
     ],
     difficultyRange: { min: 45, max: 60 },
     estimatedHours: 25,

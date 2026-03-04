@@ -40,7 +40,7 @@ const PROFICIENCIES = [
 const PROFICIENCY_LEVELS = PROFICIENCIES.length;
 
 function getMaxScore() {
-  return GRADES.length * PROFICIENCY_LEVELS;
+  return (GRADES.length * PROFICIENCY_LEVELS)+PROFICIENCY_LEVELS;
 }
 
 /**

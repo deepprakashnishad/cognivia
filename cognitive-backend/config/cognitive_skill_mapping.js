@@ -24,29 +24,50 @@
 
 'use strict';
 
-// ── Primary technique → cognitive skill mapping ───────────────────────────────
+// ── Cognitive skill → techniques mapping ──────────────────────────────────────
 //
-// ProblemFramingAccuracy  → logicalReasoning
-//   Accurately framing a problem requires reasoning from constraints and goals.
+// UPDATED: Aligned with current ThinkingProfileSnapshot.assessedParameters keys.
+// These are the parameters output by ThinkingProfileAnalysisService._computeThinkingMetrics.
 //
-// MultiStepDecomposition  → problemDecomposition
-//   Breaking problems into ordered sub-tasks is exactly problem decomposition.
+// Each cognitive skill dimension can be informed by multiple assessment parameters.
+// When multiple parameters map to the same skill, their maturity levels are averaged.
 //
-// AbstractConceptUse      → abstraction
-//   Using abstract models, metaphors, or principles above concrete details.
+// logicalReasoning: accuracyConsistency, challengeHandling
+//   Logical reasoning is evidenced by accuracy/consistency and handling challenges effectively.
 //
-// PatternIdentification   → patternRecognition
-//   Recognising recurring structures or similarities across problem spaces.
+// abstraction: conceptualClarity
+//   Abstraction capability is reflected in conceptual clarity.
 //
-// DeepComparativeAnalysis → analyticalDepth
-//   Systematic comparison of options, weighing trade-offs at depth.
+// problemDecomposition: improvementTrajectory, challengeHandling
+//   Problem decomposition is shown through growth trajectory and challenge handling.
 //
-const TECHNIQUE_TO_SKILL = Object.freeze({
-  ProblemFramingAccuracy:  'logicalReasoning',
-  MultiStepDecomposition:  'problemDecomposition',
-  AbstractConceptUse:      'abstraction',
-  PatternIdentification:   'patternRecognition',
-  DeepComparativeAnalysis: 'analyticalDepth',
+// patternRecognition: accuracyConsistency, improvementTrajectory
+//   Pattern recognition manifests in consistent accuracy and improvement patterns.
+//
+// analyticalDepth: conceptualClarity, communicationEffectiveness, improvementTrajectory
+//   Analytical depth is demonstrated through conceptual clarity, communication, and growth analysis.
+//
+const SKILL_TO_TECHNIQUES = Object.freeze({
+  logicalReasoning: [
+    'accuracyConsistency',
+    'challengeHandling',
+  ],
+  abstraction: [
+    'conceptualClarity',
+  ],
+  problemDecomposition: [
+    'improvementTrajectory',
+    'challengeHandling',
+  ],
+  patternRecognition: [
+    'accuracyConsistency',
+    'improvementTrajectory',
+  ],
+  analyticalDepth: [
+    'conceptualClarity',
+    'communicationEffectiveness',
+    'improvementTrajectory',
+  ],
 });
 
 // ── Canonical list of cognitive skill dimensions ─────────────────────────────
@@ -71,29 +92,13 @@ const COGNITIVE_SKILLS = Object.freeze([
 //
 const DEFAULT_SKILL_VALUE = 1.0;
 
-// ── Reverse map (memoised) ────────────────────────────────────────────────────
-let _reverseMap = null;
-
 /**
- * Build (and memoise) the reverse map: cognitiveSkill → technique[].
+ * Get the skill-to-techniques mapping.
  *
  * @returns {Record<string, string[]>}
  */
 function getSkillToTechniquesMap() {
-  if (_reverseMap) return _reverseMap;
-
-  const map = {};
-  for (const skill of COGNITIVE_SKILLS) {
-    map[skill] = [];
-  }
-  for (const [technique, skill] of Object.entries(TECHNIQUE_TO_SKILL)) {
-    if (map[skill]) {
-      map[skill].push(technique);
-    }
-  }
-
-  _reverseMap = Object.freeze(map);
-  return _reverseMap;
+  return SKILL_TO_TECHNIQUES;
 }
 
 /**
@@ -111,7 +116,7 @@ function buildDefaultCognitiveSkills() {
 }
 
 module.exports = {
-  TECHNIQUE_TO_SKILL,
+  SKILL_TO_TECHNIQUES,
   COGNITIVE_SKILLS,
   DEFAULT_SKILL_VALUE,
   getSkillToTechniquesMap,

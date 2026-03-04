@@ -58,20 +58,26 @@ module.exports = {
     },
 
     /**
-     * Current skill level in this topic
+     * Current skill level in this topic (DERIVED/LEGACY)
      * 
-     * Progression:
+     * Human-readable skill band for UI display.
+     * 
+     * Levels:
      * - emerging: Just starting, foundational understanding
      * - developing: Building competence, inconsistent success
      * - proficient: Consistent success at grade level
      * - advanced: Exceeding expectations, ready for harder challenges
      * 
-     * This is based on correctness patterns, not thinking style.
+     * Note: This is a derived/legacy field maintained for backward compatibility.
+     * Primary tracking uses currentDifficultyLevel (lattice-based numeric score).
+     * Academic metadata (grade, proficiency) should be derived from
+     * currentDifficultyLevel using grading.getGradeAndProficiency().
      */
     skillLevel: {
       type: 'string',
       isIn: ['emerging', 'developing', 'proficient', 'advanced'],
       defaultsTo: 'emerging',
+      columnName: 'skill_level',
     },
 
     /**
@@ -97,14 +103,18 @@ module.exports = {
 
     /**
      * Confidence band (derived from confidenceScore)
-     * - low: 0-40
-     * - medium: 41-70
+     * - low: 0-30
+     * - medium: 31-70
      * - high: 71-100
+     * 
+     * Calculated by AdaptiveSkillUpdateService based on:
+     * confidenceScore = min(100, (totalAttempts / 10) * 100)
      */
     confidenceBand: {
       type: 'string',
       isIn: ['low', 'medium', 'high'],
       defaultsTo: 'low',
+      columnName: 'confidence_band',
     },
 
     /**
@@ -163,78 +173,59 @@ module.exports = {
     },
 
     /**
-     * Current difficulty level (1-60)
+     * Current difficulty level (1 – grading.getMaxScore())
      * 
-     * The actual difficulty level the student is currently working at.
-     * This is the PRIMARY field responsible for growth tracking.
+     * Unified difficulty score on the full grade × proficiency lattice.
+     * This is the SINGLE SOURCE OF TRUTH for student difficulty level.
      * 
-     * Progression Logic:
-     * - Starts based on grade level and initial assessment
-     * - Increases when student demonstrates mastery at current level
-     * - Decreases if student struggles consistently
-     * - Adapts dynamically based on performance patterns
+     * Valid Range:
+     * - 1.0 = GRADE_1 / Novice
+     * - grading.getMaxScore() = SENIOR_PROFESSIONAL / Expert (currently 105)
      * 
-     * Growth happens by gradually increasing this value as student
-     * shows consistent success and readiness for harder challenges.
+     * Initialization:
+     * - Set to student's grade baseline on record creation
+     * - Uses grading.getDifficultyScore(student.grade)
+     * 
+     * Updates:
+     * - Updated by AdaptiveSkillUpdateService via convergence math
+     * - Driven by ThinkingProfileSnapshot maturity signals
+     * - Bounded to [1, getMaxScore()] after convergence
+     * - Learning rate: 0.20 (domain skill layer)
+     * 
+     * Academic Metadata:
+     * - Grade, proficiency, age, stage are NEVER stored
+     * - Must be derived at retrieval using:
+     *   grading.getGradeAndProficiency(currentDifficultyLevel)
+     * 
+     * MUST be initialized explicitly on record creation using grade baseline.
      */
     currentDifficultyLevel: {
       type: 'number',
-      min: 1,
-      max: 60,
-      defaultsTo: 1,
+      required: true,
+      columnName: 'current_difficulty_level',
     },
 
     /**
-     * Recommended difficulty level (1-60)
+     * Recommended difficulty level (1 – grading.getMaxScore() or null)
      * 
      * System-calculated suggestion for next difficulty adjustment.
-     * Based on skill level and recent performance:
-     * - emerging: Start at lower difficulties
-     * - developing: Gradually increase difficulty
-     * - proficient: Grade-appropriate challenges
-     * - advanced: Above grade-level challenges
+     * Uses discrete lattice steps, not percentage scaling.
      * 
-     * This feeds into currentDifficultyLevel updates but doesn't
-     * directly control it - allows for manual overrides if needed.
+     * Calculation Logic (requires confidenceScore >= 50):
+     * - masteryPercentage >= 85: currentDifficultyLevel + 1 (advance)
+     * - masteryPercentage >= 70: currentDifficultyLevel (maintain)
+     * - masteryPercentage >= 50: currentDifficultyLevel - 1 (slight decrease)
+     * - masteryPercentage < 50:  currentDifficultyLevel - 2 (significant decrease)
+     * 
+     * Always bounded to [1, getMaxScore()] range.
+     * Set to null if insufficient confidence (< 50).
+     * 
+     * Updated by AdaptiveSkillUpdateService after each assessment.
      */
     recommendedDifficulty: {
       type: 'number',
-      min: 1,
-      max: 60,
       allowNull: true,
-    },
-
-    /**
-     * Cognitive difficulty score (float, 1 – grading.getMaxScore())
-     *
-     * Unified cognitive difficulty score on the full grade × proficiency
-     * continuum defined by grading.js:
-     *   1.0  = GRADE_1 / Novice
-     *   105.0 = SENIOR_PROFESSIONAL / Expert  (getMaxScore(), never hardcoded)
-     *
-     * Updated EXCLUSIVELY by AdaptiveSkillUpdateService via convergence math,
-     * driven by ThinkingProfileSnapshot.signalSet maturity signals.
-     * Learning rate: 0.20 (domain skill layer).
-     *
-     * STRICT SEPARATION GUARANTEE:
-     * ┌─────────────────────────────────────────────────────────────────┐
-     * │  cognitiveDifficultyScore   tracks HOW the student thinks.      │
-     * │  currentDifficultyLevel     tracks HOW CORRECT the student is.  │
-     * │                                                                 │
-     * │  AdaptiveSkillUpdateService MUST NOT touch:                     │
-     * │    currentDifficultyLevel, masteryPercentage, skillLevel,       │
-     * │    streakData, evidenceWindow, or any other correctness field.  │
-     * │                                                                 │
-     * │  StudentTopicSkill.updateFromEvidence MUST NOT touch:           │
-     * │    cognitiveDifficultyScore.                                    │
-     * └─────────────────────────────────────────────────────────────────┘
-     *
-     * Null until the student's first ThinkingProfileSnapshot is processed.
-     */
-    cognitiveDifficultyScore: {
-      type: 'number',
-      allowNull: true,
-      columnName: 'cognitive_difficulty_score',
+      columnName: 'recommended_difficulty',
     },
 
     /**
@@ -436,10 +427,11 @@ module.exports = {
 
   /**
    * Calculate confidence band from confidence score
+   * Thresholds: 0-30 = low, 31-70 = medium, 71-100 = high
    * @private
    */
   _calculateConfidenceBand: function(score) {
-    if (score <= 40) return 'low';
+    if (score <= 30) return 'low';
     if (score <= 70) return 'medium';
     return 'high';
   },

@@ -83,6 +83,9 @@ module.exports.routes = {
   // Answer submission (protected - all authenticated users)
   'POST /api/question/:id/attempt': { controller: 'QuestionController', action: 'submitAnswer', policies: ['isAuthenticated'] },
 
+  // Answer processing (protected - student who submitted, educators, admins)
+  'POST /api/question/process-answer/:answerSnapshotId': { controller: 'QuestionController', action: 'processAnswer', policies: ['isAuthenticated'] },
+
   // Question retrieval (protected - all authenticated users with visibility rules)
   'GET /api/question/:id': { controller: 'QuestionController', action: 'getQuestion', policies: ['isAuthenticated'] },
   'GET /api/questions': { controller: 'QuestionController', action: 'listQuestions' }, // Public - shows public questions, or all if authenticated
@@ -123,5 +126,23 @@ module.exports.routes = {
   'GET /api/tags/stats': { controller: 'TagController', action: 'stats', policies: ['isAuthenticated'] },
   'POST /api/tags/:id/increment': { controller: 'TagController', action: 'incrementUsage', policies: ['isAuthenticated'] },
   'DELETE /api/tags/:id': { controller: 'TagController', action: 'destroy', policies: ['isAuthenticated'] },
+
+  //  ╦═╗╔═╗╔═╗╔═╗╦═╗╔╦╗╦╔╗╔╔═╗
+  //  ╠╦╝║╣ ╠═╝║ ║╠╦╝ ║ ║║║║║ ╦
+  //  ╩╚═╚═╝╩  ╚═╝╩╚═ ╩ ╩╝╚╝╚═╝
+
+  // Student reporting endpoints (protected - authenticated users)
+  'GET /api/report/skill/:id': { controller: 'StudentReportController', action: 'getSkillReport', policies: ['isAuthenticated'] },
+  'GET /api/report/topic/:studentId/:topicId': { controller: 'StudentReportController', action: 'getTopicReport', policies: ['isAuthenticated'] },
+  'GET /api/report/student/:studentId': { controller: 'StudentReportController', action: 'getStudentReport', policies: ['isAuthenticated'] },
+
+  //  ╔═╗╦ ╦╦═╗╦═╗╦╔═╗╦ ╦╦  ╦ ╦╔╦╗  ╔═╗╔═╗╔╗╔╔═╗╦═╗╔═╗╔╦╗╦╔═╗╔╗╔
+  //  ║  ║ ║╠╦╝╠╦╝║║  ║ ║║  ║ ║║║║  ║ ╦║╣ ║║║║╣ ╠╦╝╠═╣ ║ ║║ ║║║║
+  //  ╚═╝╚═╝╩╚═╩╚═╩╚═╝╚═╝╩═╝╚═╝╩ ╩  ╚═╝╚═╝╝╚╝╚═╝╩╚═╩ ╩ ╩ ╩╚═╝╝╚╝
+
+  // AI Curriculum generation endpoints (protected - admin only)
+  // TODO: Add isAdmin policy once role system is implemented
+  'POST /api/admin/curriculum/generate': { controller: 'admin/GenerateCurriculumController', action: 'generate', policies: ['isAuthenticated'] },
+  'GET /api/admin/curriculum/status/:topicSlug': { controller: 'admin/GenerateCurriculumController', action: 'status', policies: ['isAuthenticated'] },
 
 };

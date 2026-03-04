@@ -541,13 +541,15 @@ module.exports = {
       
       justification: evaluation.justification,
       feedback: evaluation.feedback,
+      strengths: evaluation.strengths || null,
+      areasForImprovement: evaluation.areasForImprovement || null,
       
       // Additional details for subjective evaluations
       detailedBreakdown: evaluationMethod === 'subjective' ? {
         contentEvaluation: evaluation.contentEvaluation,
         communicationEvaluation: evaluation.communicationEvaluation,
-        strengths: evaluation.strengths,
-        areasForImprovement: evaluation.areasForImprovement
+        strengths: evaluation.strengths || null,
+        areasForImprovement: evaluation.areasForImprovement || null
       } : null,
       
       // Metadata

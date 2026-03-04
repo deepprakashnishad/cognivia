@@ -69,7 +69,15 @@ module.exports = {
       return snapshot;
       
     } catch (error) {
-      sails.log.error('ThinkingProfileAnalysisService.analyzeThinkingProfile error:', error);
+      const isTransient = error.message.includes('unavailable') || 
+                         error.message.includes('connection');
+      
+      sails.log.error(
+        `ThinkingProfileAnalysisService.analyzeThinkingProfile error (${isTransient ? 'transient' : 'permanent'}):`,
+        error
+      );
+      
+      // DON'T CREATE incomplete snapshots — rethrow
       throw error;
     }
   },
@@ -157,31 +165,55 @@ module.exports = {
 
     const questionDifficulty = question.difficultyLevel || 1;
 
-    // Prefer the persisted topic-skill difficulty level.
-    // When absent (first encounter), fall back to the student's grade-level
-    // baseline using getDifficultyScore(gradeCode, 'Novice').
-    // Ultimate fallback is 1 so the pipeline never stalls.
-    let studentSkillLevel = studentTopicSkill?.difficultyLevel;
-    if (!studentSkillLevel) {
+    // Source of truth: cognitiveDifficultyScore (AdaptiveSkillUpdateService managed)
+    // This field represents the student's current skill level for the topic,
+    // derived from convergent evidence across multiple attempts.
+    let studentSkillLevel;
+    let inferenceSource;
+    
+    if (studentTopicSkill && typeof studentTopicSkill.cognitiveDifficultyScore === 'number') {
+      // Use the authoritative cognitive difficulty score maintained by AdaptiveSkillUpdateService
+      studentSkillLevel = studentTopicSkill.cognitiveDifficultyScore;
+      inferenceSource = 'cognitiveDifficultyScore';
+      
+      sails.log.debug(
+        `[ThinkingProfileAnalysisService] Using cognitiveDifficultyScore=${studentSkillLevel} ` +
+        `for userId=${answerSnapshot.userId}, topicId=${question.topicId}`
+      );
+    } else {
+      // StudentTopicSkill doesn't exist or cognitiveDifficultyScore not yet computed
+      // Fall back to grade-based baseline
       try {
         const student = await Student.findOne({ userId: answerSnapshot.userId });
         if (student?.grade) {
           studentSkillLevel = grading.getDifficultyScore(student.grade, 'Novice');
+          inferenceSource = 'grade-default';
+          
           sails.log.debug(
-            `[ThinkingProfileAnalysisService] No StudentTopicSkill found; ` +
+            `[ThinkingProfileAnalysisService] No cognitiveDifficultyScore found; ` +
             `using student grade baseline: ${student.grade} → difficulty ${studentSkillLevel}`
+          );
+        } else {
+          studentSkillLevel = 1;
+          inferenceSource = 'system-minimum';
+          
+          sails.log.warn(
+            `[ThinkingProfileAnalysisService] No student grade found for userId=${answerSnapshot.userId}; ` +
+            `using system minimum difficulty=1`
           );
         }
       } catch (gradeErr) {
+        studentSkillLevel = 1;
+        inferenceSource = 'system-minimum';
+        
         sails.log.warn(
           `[ThinkingProfileAnalysisService] Could not resolve student grade for userId=${answerSnapshot.userId}:`,
           gradeErr.message
         );
       }
-      studentSkillLevel = studentSkillLevel || 1;
     }
     
-    // Calculate difficulty gap
+    // Calculate difficulty gap (question difficulty - student skill level)
     const difficultyGap = questionDifficulty - studentSkillLevel;
     
     // Get thresholds from config
@@ -210,6 +242,7 @@ module.exports = {
     return {
       questionDifficultyLevel: questionDifficulty,
       studentTopicSkillLevel: studentSkillLevel,
+      skillLevelInferenceSource: inferenceSource, // Track how skill level was determined
       difficultyGap,
       contextualWeightage,
       contextDescription,
@@ -239,18 +272,37 @@ module.exports = {
 
     // ── Fetch ResponseEvaluation if it already exists ─────────────────────
     // Both pipelines run fire-and-forget; RE may or may not be ready yet.
-    // Graceful fallback to neutral defaults when absent.
+    // CRITICAL REQUIREMENT: ResponseEvaluation must be present to proceed.
     let re = null;
     try {
       re = await ResponseEvaluation.findOne({ answerSnapshotId: answerSnapshot.id });
-    } catch (_) { /* not available — use defaults */ }
-
-    if (!re) {
-      sails.log.warn(
-        `[ThinkingProfileAnalysisService] ResponseEvaluation not found for` +
-        ` answerSnapshotId=${answerSnapshot.id} — using neutral defaults (partial analysis)`
-      );
-    }
+      if(!re) {
+        sails.log.error(
+          `[ThinkingProfileAnalysisService] ResponseEvaluation not found for ` +
+          `answerSnapshotId=${answerSnapshot.id} — cannot proceed without evaluation data`
+        );
+        throw new Error(
+          `ResponseEvaluation not found for answerSnapshotId=${answerSnapshot.id}. ` +
+          `Response evaluation must complete before thinking profile analysis. ` +
+          `Retry this analysis later.`
+        );
+      }
+    } catch (error) { 
+      // Database/adapter errors = CRITICAL failure
+      if (error.name === 'AdapterError' || error.name === 'OperationalError') {
+        sails.log.error(
+          `[ThinkingProfileAnalysisService] CRITICAL: ResponseEvaluation fetch failed ` +
+          `for answerSnapshotId=${answerSnapshot.id}:`,
+          error.message
+        );
+        throw new Error(
+          `Cannot proceed with analysis: ResponseEvaluation service unavailable. ` +
+          `Retry this analysis later. Error: ${error.message}`
+        );
+      }
+      // Other errors also propagate (unexpected behavior)
+      throw error;
+     }
 
     // ── Raw score inputs ──────────────────────────────────────────────────
     // percentageScore is stored 0-1 in the model.
@@ -261,12 +313,31 @@ module.exports = {
     // Derive content / communication from rubricScores if present.
     const rubric         = re?.rubricScores || {};
     const rubricValues   = Object.values(rubric);
-    const rubricNorm     = (key) => {
+    const rubricNorm = (key) => {
       const entry = rubric[key];
-      if (!entry || typeof entry.score !== 'number') return null;
-      if (entry.maxScore > 0)  return entry.score / entry.maxScore; // format A: { score, maxScore }
-      if (entry.score > 1)     return entry.score / 100;            // format B: 0-100 scale
-      return entry.score;                                            // format C: already 0-1
+      if (!entry) return null;
+
+      // Format A: { score, maxScore }
+      if (typeof entry.score === 'number' && entry.maxScore > 0) {
+        return entry.score / entry.maxScore;
+      }
+
+      // Format B: { overallScore: 0-100 }
+      if (typeof entry.overallScore === 'number') {
+        return entry.overallScore / 100;
+      }
+
+      // Format C: { score: 0-100 }
+      if (typeof entry.score === 'number' && entry.score > 1) {
+        return entry.score / 100;
+      }
+
+      // Format D: already normalized 0-1
+      if (typeof entry.score === 'number') {
+        return entry.score;
+      }
+
+      return null;
     };
 
     // Content: prefer explicit rubric key, else fall back to overall percentage.
@@ -286,8 +357,19 @@ module.exports = {
       : percentageScore;
 
     // Strengths / areas available from RE (arrays or empty).
-    const strengthCount     = (re?.strengths || []).length;
-    const improvementCount  = (re?.areasForImprovement || []).length;
+    const strengthCount =
+      Array.isArray(re?.strengths) && re.strengths.length > 0
+        ? re.strengths.length
+        : Array.isArray(re?.detailedBreakdown?.strengths)
+          ? re.detailedBreakdown.strengths.length
+          : 0;
+
+    const improvementCount =
+      Array.isArray(re?.areasForImprovement) && re.areasForImprovement.length > 0
+        ? re.areasForImprovement.length
+        : Array.isArray(re?.detailedBreakdown?.areasForImprovement)
+          ? re.detailedBreakdown.areasForImprovement.length
+          : 0;
 
     // ── Contextual inputs ─────────────────────────────────────────────────
     const difficultyGap       = contextualData.difficultyGap;         // can be negative
