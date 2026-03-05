@@ -83,6 +83,8 @@ module.exports = {
         regenerate: regenerate || false,
       });
 
+      console.log('Generation summary:', summary);
+
       // Success response
       return res.ok({
         success: true,
@@ -99,6 +101,17 @@ module.exports = {
 
     } catch (error) {
       sails.log.error('[GenerateCurriculumController] Generation failed:', error);
+
+      // Handle validation errors (missing required variables)
+      if (error.code === 'VALIDATION_ERROR') {
+        return res.badRequest({
+          success: false,
+          message: 'Cannot generate curriculum due to validation errors',
+          error: error.message,
+          details: error.details || undefined,
+          note: 'AI call was prevented due to missing or invalid required data',
+        });
+      }
 
       // Handle specific error types
       if (error.message && error.message.includes('Topic not found')) {

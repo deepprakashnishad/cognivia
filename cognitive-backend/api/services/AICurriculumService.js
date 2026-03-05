@@ -39,7 +39,7 @@ module.exports = {
         `[AICurriculumService] Generating curriculum for ${topic.slug} / ${grade.code}`
       );
 
-      // Build prompt using aiService
+      // Build prompt using aiService (validation happens here)
       const prompt = await this._buildGenerationPrompt(topic, grade, board);
 
       // Call AI using aiService and aiProvider
@@ -56,12 +56,25 @@ module.exports = {
       return generatedContent;
 
     } catch (error) {
+      // Handle validation errors (don't call AI if validation fails)
+      if (error.code === 'VALIDATION_ERROR') {
+        sails.log.warn(
+          `[AICurriculumService] Validation failed for ${grade.code}. AI call prevented.`
+        );
+        // Preserve the validation error with details
+        const validationError = new Error(error.message);
+        validationError.code = 'VALIDATION_ERROR';
+        validationError.details = error.details;
+        validationError.gradeCode = grade.code;
+        throw validationError;
+      }
+      
       sails.log.error(
         `[AICurriculumService] Generation failed for ${grade.code}:`,
         error
       );
       
-      // Fallback to mock in development
+      // Fallback to mock in development (only for non-validation errors)
       if (process.env.NODE_ENV === 'development') {
         sails.log.warn('[AICurriculumService] Using mock content as fallback');
         return this._generateMockContent(topic, grade, board);
@@ -83,7 +96,7 @@ module.exports = {
   _buildGenerationPrompt: async function(topic, grade, board) {
     // Calculate difficulty range for this grade
     const grading = require('../utils/grading');
-    const PROFICIENCY_LEVELS = 5;
+    const PROFICIENCY_LEVELS = grading.PROFICIENCY_LEVELS_LENGTH;
     const baseScore = (grade.order - 1) * PROFICIENCY_LEVELS + 1;
     const difficultyRangeMin = baseScore;
     const difficultyRangeMax = baseScore + PROFICIENCY_LEVELS - 1;
@@ -114,6 +127,7 @@ module.exports = {
       topicName: topic.name,
       topicDescription: topic.description || `Cognitive skills for ${topic.name}`,
       gradeCode: grade.code,
+      ageGroup: grade.age,
       gradeOrder: grade.order,
       stage: grade.stage,
       board: board || null,
@@ -143,8 +157,8 @@ module.exports = {
    */
   _generateMockContent: function(topic, grade, board) {
     const grading = require('../utils/grading');
-    const PROFICIENCY_LEVELS = 5;
-    const baseScore = (grade.order - 1) * PROFICIENCY_LEVELS + 1;
+    const PROFICIENCY_LEVELS = grading.PROFICIENCY_LEVELS_LENGTH;
+    const baseScore = grading.getDifficultyScore(grade.code, 'Novice');
 
     return {
       subTopics: [
@@ -152,7 +166,7 @@ module.exports = {
           name: `${topic.name} - Fundamentals (${grade.code})`,
           description: `Core concepts and foundational understanding for ${topic.name}`,
           complexity: 'basic',
-          difficultyWeight: 1,
+          difficultyWeight: baseScore,
           allowedResources: ['notes', 'calculator'],
         },
         {

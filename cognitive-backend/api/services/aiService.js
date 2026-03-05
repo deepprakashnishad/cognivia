@@ -24,6 +24,7 @@ const axios = require('axios');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
+const Handlebars = require('handlebars');
 
 // Simple in-memory cache
 const promptCache = new Map();
@@ -73,7 +74,18 @@ module.exports = {
       return prompt;
       
     } catch (error) {
-      sails.log.error('Error building prompt:', error);
+      sails.log.error(`Error building prompt '${templateName}':`, error);
+      
+      // Preserve validation errors with better context
+      if (error.code === 'VALIDATION_ERROR') {
+        const validationError = new Error(
+          `Cannot generate AI prompt for '${templateName}'. ${error.message}`
+        );
+        validationError.code = 'VALIDATION_ERROR';
+        validationError.details = error.details;
+        throw validationError;
+      }
+      
       throw new Error(`Failed to build prompt '${templateName}': ${error.message}`);
     }
   },
@@ -234,17 +246,25 @@ module.exports = {
    * 
    * @param {Object} template - Prompt template object
    * @param {Object} variables - Variables to validate
-   * @throws {Error} - If validation fails
+   * @throws {Error} - If validation fails with user-friendly message
    */
   validatePromptVariables: function(template, variables) {
     if (!template.variables) return;
     
     const errors = [];
+    const missingRequired = [];
+    const typeErrors = [];
+    const enumErrors = [];
     
     // Check required variables
     for (const [varName, varConfig] of Object.entries(template.variables)) {
       if (varConfig.required && !(varName in variables)) {
-        errors.push(`Missing required variable: ${varName}`);
+        const description = varConfig.description || 'No description available';
+        missingRequired.push({
+          variable: varName,
+          description: description,
+          type: varConfig.type
+        });
       }
       
       // Type checking
@@ -253,18 +273,53 @@ module.exports = {
         const expectedType = varConfig.type;
         
         if (expectedType && actualType !== expectedType) {
-          errors.push(`Variable '${varName}' should be ${expectedType}, got ${actualType}`);
+          typeErrors.push({
+            variable: varName,
+            expected: expectedType,
+            actual: actualType
+          });
         }
         
         // Enum validation
         if (varConfig.enum && !varConfig.enum.includes(variables[varName])) {
-          errors.push(`Variable '${varName}' must be one of: ${varConfig.enum.join(', ')}`);
+          enumErrors.push({
+            variable: varName,
+            validValues: varConfig.enum,
+            receivedValue: variables[varName]
+          });
         }
       }
     }
     
-    if (errors.length > 0) {
-      throw new Error(`Prompt validation failed:\n${errors.join('\n')}`);
+    // Build user-friendly error message
+    if (missingRequired.length > 0 || typeErrors.length > 0 || enumErrors.length > 0) {
+      const errorParts = [];
+      
+      if (missingRequired.length > 0) {
+        errorParts.push('Missing required variables:');
+        missingRequired.forEach(err => {
+          errorParts.push(`  - ${err.variable} (${err.type}): ${err.description}`);
+        });
+      }
+      
+      if (typeErrors.length > 0) {
+        errorParts.push('\nType mismatches:');
+        typeErrors.forEach(err => {
+          errorParts.push(`  - ${err.variable}: expected ${err.expected}, got ${err.actual}`);
+        });
+      }
+      
+      if (enumErrors.length > 0) {
+        errorParts.push('\nInvalid values:');
+        enumErrors.forEach(err => {
+          errorParts.push(`  - ${err.variable}: must be one of [${err.validValues.join(', ')}], got '${err.receivedValue}'`);
+        });
+      }
+      
+      const error = new Error(errorParts.join('\n'));
+      error.code = 'VALIDATION_ERROR';
+      error.details = { missingRequired, typeErrors, enumErrors };
+      throw error;
     }
   },
 
@@ -465,11 +520,12 @@ module.exports = {
 
   /**
    * Replace variables in template string
-   * Supports:
-   * - Simple: {variable}
-   * - Nested: {user.profile.name}
-   * - Arrays: {skills.join(', ')}
-   * - Defaults: {context || 'default value'}
+   * Supports Handlebars syntax:
+   * - Simple: {{variable}}
+   * - Nested: {{user.profile.name}}
+   * - Conditionals: {{#if condition}}...{{/if}}
+   * - Loops: {{#each array}}{{this.prop}}{{/each}}
+   * - Else: {{#if}}...{{else}}...{{/if}}
    * 
    * NOTE: Template can be either:
    * - String: Direct template string with \n for newlines
@@ -481,49 +537,24 @@ module.exports = {
     // Handle both array and string formats
     // Array format: ["line 1", "line 2", "line 3"]
     // String format: "line 1\nline 2\nline 3"
-    let result = Array.isArray(template) ? template.join('\n') : template;
+    const templateString = Array.isArray(template) ? template.join('\n') : template;
     
-    // Pattern to match {{variable}} (double-brace only — single braces are used literally in JSON examples)
-    const pattern = /\{\{([^}]+)\}\}/g;
-    
-    result = result.replace(pattern, (match, expression) => {
-      try {
-        // Trim whitespace
-        expression = expression.trim();
-        
-        // Handle default values: {var || 'default'}
-        if (expression.includes('||')) {
-          const [varPath, defaultValue] = expression.split('||').map(s => s.trim());
-          const value = this._resolveVariable(varPath, variables);
-          if (value !== undefined && value !== null && value !== '') {
-            return this._formatValue(value);
-          }
-          // Return default without quotes
-          return defaultValue.replace(/^['"]|['"]$/g, '');
-        }
-        
-        // Handle method calls: {skills.join(', ')}
-        if (expression.includes('.') && expression.includes('(')) {
-          return this._executeMethod(expression, variables);
-        }
-        
-        // Handle dot notation: {user.profile.name}
-        const value = this._resolveVariable(expression, variables);
-        
-        if (value === undefined || value === null) {
-          sails.log.warn(`Variable '${expression}' not found in prompt`);
-          return match; // Keep original placeholder
-        }
-        
-        return this._formatValue(value);
-        
-      } catch (error) {
-        sails.log.error(`Error replacing variable '${expression}':`, error);
-        return match;
-      }
-    });
-    
-    return result;
+    try {
+      // Compile the template using Handlebars
+      const compiledTemplate = Handlebars.compile(templateString, {
+        noEscape: true, // Don't HTML-escape (we're generating text, not HTML)
+        strict: false,  // Don't throw on missing variables
+      });
+      
+      // Execute the template with variables
+      const result = compiledTemplate(variables);
+      
+      return result;
+      
+    } catch (error) {
+      sails.log.error('Error processing Handlebars template:', error);
+      throw new Error(`Template compilation failed: ${error.message}`);
+    }
   },
 
   /**

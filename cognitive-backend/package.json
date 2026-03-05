@@ -12,6 +12,7 @@
     "bcrypt": "^5.1.1",
     "dotenv": "^17.2.3",
     "grunt": "1.0.4",
+    "handlebars": "^4.7.8",
     "jsonwebtoken": "^9.0.2",
     "sails": "^1.5.15",
     "sails-hook-grunt": "^5.0.0",

@@ -20,6 +20,8 @@
 
 'use strict';
 
+const grading = require('../utils/grading');
+
 module.exports = {
 
   /**
@@ -92,7 +94,7 @@ module.exports = {
     // Validate each subTopic structure
     for (let i = 0; i < dto.subTopics.length; i++) {
       const subTopic = dto.subTopics[i];
-      const requiredSubTopicFields = ['name', 'description', 'complexity', 'difficultyWeight'];
+      const requiredSubTopicFields = ['name', 'description', 'proficiencyLevel', 'learningObjectives'];
 
       for (const field of requiredSubTopicFields) {
         if (!subTopic[field]) {
@@ -155,17 +157,6 @@ module.exports = {
       );
     }
 
-    // Validate complexity values (each grade has 5 proficiency levels: basic → expert)
-    const ALLOWED_COMPLEXITY = ['basic', 'intermediate', 'advanced', 'expert'];
-    for (const subTopic of dto.subTopics) {
-      if (!ALLOWED_COMPLEXITY.includes(subTopic.complexity)) {
-        throw new Error(
-          `Invalid complexity: ${subTopic.complexity}. ` +
-          `Allowed: ${ALLOWED_COMPLEXITY.join(', ')}`
-        );
-      }
-    }
-
     // Estimated hours sanity check
     if (dto.estimatedHours && (dto.estimatedHours < 0 || dto.estimatedHours > 100)) {
       throw new Error(
@@ -213,7 +204,7 @@ module.exports = {
 
         // Extract grade order from prerequisite grade code
         const prereqGradeCode = prereq.grade;
-        const GRADES = sails.config.grading.GRADES;
+        const GRADES = grading.GRADES;
         const prereqGrade = GRADES.find(g => g.code === prereqGradeCode);
 
         if (!prereqGrade) {
@@ -251,42 +242,32 @@ module.exports = {
       }
     }
 
-    // Validate complexity values
-    const ALLOWED_COMPLEXITY = ['basic', 'intermediate', 'advanced', 'expert'];
-    for (const subTopic of dto.subTopics) {
-      if (!ALLOWED_COMPLEXITY.includes(subTopic.complexity)) {
-        throw new Error(
-          `Invalid complexity: ${subTopic.complexity}. ` +
-          `Allowed: ${ALLOWED_COMPLEXITY.join(', ')}`
-        );
-      }
-    }
-
     // Validate allowedResources (if present)
-    if (dto.subTopics.some(st => st.allowedResources)) {
-      const VALID_RESOURCES = [
-        'calculator',
-        'notes',
-        'google',
-        'ai',
-        'paper',
-        'pencil',
-        'examples',
-      ];
+    // if (dto.subTopics.some(st => st.allowedResources)) {
+    //   const VALID_RESOURCES = [
+    //     'calculator',
+    //     'notes',
+    //     'google',
+    //     'ai',
+    //     'paper',
+    //     'pencil',
+    //     'examples'
+    //   ];
+      
+    //   for (const subTopic of dto.subTopics) {
+    //     if (subTopic.allowedResources && Array.isArray(subTopic.allowedResources)) {
+    //       for (const resource of subTopic.allowedResources) {
+    //         if (!VALID_RESOURCES.includes(resource)) {
 
-      for (const subTopic of dto.subTopics) {
-        if (subTopic.allowedResources && Array.isArray(subTopic.allowedResources)) {
-          for (const resource of subTopic.allowedResources) {
-            if (!VALID_RESOURCES.includes(resource)) {
-              throw new Error(
-                `Invalid resource in subTopic "${subTopic.name}": ${resource}. ` +
-                `Valid resources: ${VALID_RESOURCES.join(', ')}`
-              );
-            }
-          }
-        }
-      }
-    }
+    //           // throw new Error(
+    //           //   `Invalid resource in subTopic "${subTopic.name}": ${resource}. ` +
+    //           //   `Valid resources: ${VALID_RESOURCES.join(', ')}`
+    //           // );
+    //         }
+    //       }
+    //     }
+    //   }
+    // }
   },
 
 };

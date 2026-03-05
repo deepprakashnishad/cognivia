@@ -120,68 +120,178 @@ module.exports = {
           sails.log.info(
             `[CurriculumGenerationService] Generating curriculum for ${grade.code}...`
           );
-          console.log(`Topic: ${topic.name}, Grade: ${grade.code}, Board: ${board || 'N/A'}`);
-          return; // DEBUGGING STOP HERE TO CHECK INPUTS
           const generatedContent = await AICurriculumService.generateSkillMatrix(
             topic,
             grade,
             board
           );
 
-          // Validate generated content
-          CurriculumValidationService.validate(generatedContent, grade);
+          // const generatedContent = {
+          //   applies: true,
+          //   subTopics: [
+          //     {
+          //       name: 'Introduction to JavaScript',
+          //       description: 'Introduction to JavaScript, its uses and basic syntax.',
+          //       proficiencyLevel: 'novice',
+          //       allowedResources: [Array],
+          //       learningObjectives: [Array]
+          //     },
+          //     {
+          //       name: 'Variables and Data Types',
+          //       description: 'Understanding of JavaScript variables and different data types.',
+          //       proficiencyLevel: 'developing',
+          //       allowedResources: [Array],
+          //       learningObjectives: [Array]
+          //     },
+          //     {
+          //       name: 'Operators',
+          //       description: 'Understanding of basic arithmetic and logical operators in JavaScript.',
+          //       proficiencyLevel: 'developing',
+          //       allowedResources: [Array],
+          //       learningObjectives: [Array]
+          //     },
+          //     {
+          //       name: 'Control Structures',
+          //       description: 'Understanding of control structures like conditionals and loops.',
+          //       proficiencyLevel: 'competent',
+          //       allowedResources: [],
+          //       learningObjectives: []
+          //     },
+          //     {
+          //       name: 'Functions',
+          //       description: 'Understanding of JavaScript functions and their uses.',
+          //       proficiencyLevel: 'advanced',
+          //       allowedResources: [],
+          //       learningObjectives: []
+          //     }
+          //   ],
+          //   learningObjectives: [
+          //     'Understand the purpose and syntax of JavaScript',
+          //     'Declare variables and identify data types',
+          //     'Use arithmetic and logical operators',
+          //     'Implement conditionals and loops',
+          //     'Define and call functions'
+          //   ],
+          //   bloomLevels: [ 'understand', 'apply', 'analyze' ],
+          //   difficultyRange: { min: 26, max: 30 },
+          //   prerequisites: [ { grade: 'GRADE_5', subTopicName: 'Introduction to Programming' } ],
+          //   estimatedHours: 12
+          // };
 
-          // Determine version number
-          const existingVersions = await SkillMatrix.find({
-            topicId: topic.id,
-            grade: grade.code,
-            board: board || null,
-          }).sort('version DESC').limit(1);
+          console.log('Generated content:', generatedContent);
 
-          const nextVersion = existingVersions.length > 0
-            ? (existingVersions[0].version || 1) + 1
-            : 1;
+          if(generatedContent.applies){
+            try {
+              // Validate generated content
+              CurriculumValidationService.validate(generatedContent, grade);
 
-          // Save as DRAFT (never auto-activate)
-          const skillMatrix = await SkillMatrix.create({
-            topicId: topic.id,
-            grade: grade.code,
-            gradeOrder: grade.order,
-            stage: grade.stage,
-            board: board || null,
-            subTopics: generatedContent.subTopics,
-            learningObjectives: generatedContent.learningObjectives,
-            prerequisites: generatedContent.prerequisites || [],
-            difficultyRange: generatedContent.difficultyRange,
-            estimatedHours: generatedContent.estimatedHours || 0,
-            bloomLevels: generatedContent.bloomLevels,
-            realWorldApplications: generatedContent.realWorldApplications || [],
-            commonMisconceptions: generatedContent.commonMisconceptions || [],
-            reviewStatus: 'draft',
-            isActive: false,
-            generatedBy: 'ai',
-            version: nextVersion,
-          }).fetch();
+              // Determine version number
+              const existingVersions = await SkillMatrix.find({
+                topicId: topic.id,
+                grade: grade.code,
+                board: board || null,
+              }).sort('version DESC').limit(1);
 
-          sails.log.info(
-            `[CurriculumGenerationService] Successfully generated ${grade.code} (version ${nextVersion})`
-          );
+              const nextVersion = existingVersions.length > 0
+                ? (existingVersions[0].version || 1) + 1
+                : 1;
 
-          results.processed.push({
-            gradeCode: grade.code,
-            version: nextVersion,
-            skillMatrixId: skillMatrix.id,
-          });
+              // Save as DRAFT (never auto-activate)
+              const skillMatrix = await SkillMatrix.create({
+                topicId: topic.id,
+                grade: grade.code,
+                gradeOrder: grade.order,
+                stage: grade.stage,
+                board: board || null,
+                subTopics: generatedContent.subTopics,
+                learningObjectives: generatedContent.learningObjectives,
+                prerequisites: generatedContent.prerequisites || [],
+                difficultyRange: generatedContent.difficultyRange,
+                estimatedHours: generatedContent.estimatedHours || 0,
+                bloomLevels: generatedContent.bloomLevels,
+                realWorldApplications: generatedContent.realWorldApplications || [],
+                commonMisconceptions: generatedContent.commonMisconceptions || [],
+                reviewStatus: 'draft',
+                isActive: false,
+                generatedBy: 'ai',
+                version: nextVersion,
+              }).fetch();
+
+              sails.log.info(
+                `[CurriculumGenerationService] Successfully generated ${grade.code} (version ${nextVersion})`
+              );
+
+              results.processed.push({
+                gradeCode: grade.code,
+                version: nextVersion,
+                skillMatrixId: skillMatrix.id,
+              });
+            } catch (error) {
+              sails.log.error(error);
+              // Handle validation errors specifically
+              if (gradeError.code === 'VALIDATION_ERROR') {
+                sails.log.error(
+                  `[CurriculumGenerationService] Validation failed for ${grade.code}. AI call prevented.`
+                );
+                results.failed.push({
+                  gradeCode: grade.code,
+                  error: 'Prompt validation failed',
+                  details: gradeError.message,
+                  type: 'validation',
+                });
+              } else {
+                sails.log.error(
+                  `[CurriculumGenerationService] Failed to generate ${grade.code}:`,
+                  gradeError
+                );
+                results.failed.push({
+                  gradeCode: grade.code,
+                  error: gradeError.message,
+                  type: 'generation',
+                });
+              }
+            }
+          }else{
+            sails.log.info(`Skill matrix not generated for the grade because ${generatedContent.reason}`)
+          }
+          
 
         } catch (gradeError) {
-          sails.log.error(
-            `[CurriculumGenerationService] Failed to generate ${grade.code}:`,
-            gradeError
+          // Handle validation errors specifically
+          if (gradeError.code === 'VALIDATION_ERROR') {
+            sails.log.error(
+              `[CurriculumGenerationService] Validation failed for ${grade.code}. AI call prevented.`
+            );
+            results.failed.push({
+              gradeCode: grade.code,
+              error: 'Prompt validation failed',
+              details: gradeError.message,
+              type: 'validation',
+            });
+          } else {
+            sails.log.error(
+              `[CurriculumGenerationService] Failed to generate ${grade.code}:`,
+              gradeError
+            );
+            results.failed.push({
+              gradeCode: grade.code,
+              error: gradeError.message,
+              type: 'generation',
+            });
+          }
+        }
+      }
+
+      // Check if all grades failed due to validation
+      if (results.failed.length > 0) {
+        const allValidationErrors = results.failed.every(f => f.type === 'validation');
+        if (allValidationErrors && results.processed.length === 0) {
+          const validationError = new Error(
+            'All grades failed due to validation errors. Please check the input data.'
           );
-          results.failed.push({
-            gradeCode: grade.code,
-            error: gradeError.message,
-          });
+          validationError.code = 'VALIDATION_ERROR';
+          validationError.details = results.failed;
+          throw validationError;
         }
       }
 

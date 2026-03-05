@@ -59,7 +59,7 @@ module.exports = {
     stage: {
       type: 'string',
       required: true,
-      isIn: ['SCHOOL', 'UNDERGRAD', 'PROFESSIONAL'],
+      isIn: ['SCHOOL', 'UNDERGRAD', 'POSTGRAD', 'PROFESSIONAL'],
     },
 
     /**
@@ -132,7 +132,7 @@ module.exports = {
      */
     difficultyRange: {
       type: 'json',
-      defaultsTo: { min: 1, max: 60 },
+      defaultsTo: { min: 1, max: 105 },
     },
 
     /**

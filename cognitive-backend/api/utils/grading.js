@@ -37,10 +37,10 @@ const PROFICIENCIES = [
   { level: 5, label: 'Expert' },
 ];
 
-const PROFICIENCY_LEVELS = PROFICIENCIES.length;
+const PROFICIENCY_LEVELS_LENGTH = PROFICIENCIES.length;
 
 function getMaxScore() {
-  return (GRADES.length * PROFICIENCY_LEVELS)+PROFICIENCY_LEVELS;
+  return (GRADES.length * PROFICIENCY_LEVELS_LENGTH)+PROFICIENCY_LEVELS_LENGTH;
 }
 
 /**
@@ -70,8 +70,8 @@ function validateScore(score) {
 function getGradeAndProficiency(score) {
   validateScore(score);
 
-  const gradeIndex = Math.floor((score - 1) / PROFICIENCY_LEVELS);
-  const proficiencyIndex = (score - 1) % PROFICIENCY_LEVELS;
+  const gradeIndex = Math.floor((score - 1) / PROFICIENCY_LEVELS_LENGTH);
+  const proficiencyIndex = (score - 1) % PROFICIENCY_LEVELS_LENGTH;
 
   if (gradeIndex > GRADES.length - 1) {
     throw new RangeError('Score exceeds available grade registry');
@@ -116,7 +116,7 @@ function getDifficultyScore(gradeCode, proficiencyLabel='Novice') {
     throw new Error(`Invalid proficiencyLabel. Must be one of: ${PROFICIENCIES.map(item => item.label).join(', ')}`);
   }
 
-  return ((grade.order - 1) * PROFICIENCY_LEVELS) + proficiency.level;
+  return ((grade.order - 1) * PROFICIENCY_LEVELS_LENGTH) + proficiency.level;
 }
 
 /**
@@ -179,6 +179,7 @@ function buildMapping() {
 module.exports = {
   GRADES,
   PROFICIENCIES,
+  PROFICIENCY_LEVELS_LENGTH,
   getMaxScore,
   getGradeAndProficiency,
   getAgeRangeForGrade,
