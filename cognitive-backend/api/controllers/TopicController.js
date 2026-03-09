@@ -146,10 +146,16 @@ module.exports = {
 
       const limitNum = parseInt(limit);
 
-      // Fetch all active topics and filter in JavaScript
+      // Fetch topics based on user role
+      // Admin sees all topics, non-authenticated and non-admin users see only active ones
       // (Waterline doesn't support dot notation in queries without experimental flag)
+      const where = {};
+      if (!req.user || req.user.role !== 'admin') {
+        where.isActive = true;
+      }
+      
       const allTopics = await Topic.find({
-        where: { isActive: true },
+        where,
         sort: 'displayOrder ASC',
       });
 
@@ -266,6 +272,7 @@ module.exports = {
         name,
         description,
         domain,
+        grades,
         gradeRange,
         difficultyRange,
         tags,
@@ -295,6 +302,7 @@ module.exports = {
         slug,
         description,
         domain,
+        grades,
         gradeRange,
         difficultyRange,
         tags,
@@ -343,6 +351,7 @@ module.exports = {
         name,
         description,
         domain,
+        grades,
         gradeRange,
         difficultyRange,
         tags,
@@ -380,6 +389,7 @@ module.exports = {
       }
       if (description !== undefined) updates.description = description;
       if (domain !== undefined) updates.domain = domain;
+      if (grades !== undefined) updates.grades = grades;
       if (gradeRange !== undefined) updates.gradeRange = gradeRange;
       if (difficultyRange !== undefined) updates.difficultyRange = difficultyRange;
       if (tags !== undefined) updates.tags = tags;
@@ -446,6 +456,17 @@ module.exports = {
         return res.notFound({
           error: 'Not Found',
           message: 'Topic not found',
+        });
+      }
+
+      // Check if topic has associated skill matrix entries
+      const skillMatrixCount = await SkillMatrix.count({ topicId: id, isActive: true });
+      if (skillMatrixCount > 0) {
+        return res.badRequest({
+          error: 'Cannot Delete Topic',
+          message: `This topic has ${skillMatrixCount} associated skill matrix ${skillMatrixCount === 1 ? 'entry' : 'entries'}. Topics with skill matrices cannot be deleted. You can mark this topic as inactive instead.`,
+          hasSkillMatrix: true,
+          skillMatrixCount: skillMatrixCount,
         });
       }
 
@@ -538,8 +559,13 @@ module.exports = {
    */
   getSkillMatrix: async function(req, res) {
     try {
+      console.log('========== GET SKILL MATRIX ACTION START ==========');
+      console.log('Request URL:', req.url);
+      console.log('req.user:', req.user);
+      console.log('User role:', req.user?.role);
+      
       const { id } = req.params;
-
+      console.log('Getting skill matrix for topic ID:', id);
       if (!id) {
         return res.badRequest({
           error: 'Bad Request',
@@ -557,10 +583,22 @@ module.exports = {
       }
 
       // Get all skill matrix entries for this topic
-      const skillMatrix = await SkillMatrix.find({
-        topicId: id,
-        isActive: true,
-      }).sort('grade ASC');
+      // Admin sees all entries, non-authenticated and non-admin users see only active ones
+      const query = { topicId: id };
+      if (!req.user || req.user.role !== 'admin') {
+        query.isActive = true;
+        console.log('Filtering by isActive=true (user role:', req.user?.role || 'none', ')');
+      } else {
+        console.log('Admin user - showing all entries');
+      }
+      console.log('Query:', query);
+      
+      const skillMatrix = await SkillMatrix.find(query).sort('gradeOrder ASC');
+      
+      // Populate SubTopic data for consistency
+      const populatedSkillMatrix = await SkillMatrix.populateSubTopics(skillMatrix);
+      
+      console.log('========== GET SKILL MATRIX ACTION END ==========');
 
       return res.ok({
         message: 'Skill matrix retrieved successfully',
@@ -569,8 +607,8 @@ module.exports = {
           name: topic.name,
           slug: topic.slug,
         },
-        skillMatrix,
-        count: skillMatrix.length,
+        skillMatrix: populatedSkillMatrix,
+        count: populatedSkillMatrix.length,
       });
 
     } catch (err) {
@@ -600,14 +638,12 @@ module.exports = {
         });
       }
 
-      if (!grade || isNaN(grade)) {
+      if (!grade || typeof grade !== 'string') {
         return res.badRequest({
           error: 'Bad Request',
-          message: 'Valid grade is required',
+          message: 'Valid grade code is required',
         });
       }
-
-      const gradeNum = parseInt(grade);
 
       // Check if topic exists
       const topic = await Topic.findOne({ id });
@@ -619,11 +655,16 @@ module.exports = {
       }
 
       // Get skill matrix entry for this topic-grade combination
-      const skillMatrix = await SkillMatrix.findOne({
+      // Admin sees all entries, non-authenticated and non-admin users see only active ones
+      const query = {
         topicId: id,
-        grade: gradeNum,
-        isActive: true,
-      });
+        grade: grade,
+      };
+      if (!req.user || req.user.role !== 'admin') {
+        query.isActive = true;
+      }
+      
+      const skillMatrix = await SkillMatrix.findOne(query);
 
       if (!skillMatrix) {
         return res.notFound({
@@ -632,6 +673,9 @@ module.exports = {
         });
       }
 
+      // Populate SubTopic data for consistency
+      const populatedSkillMatrix = await SkillMatrix.populateSubTopics(skillMatrix);
+
       return res.ok({
         message: 'Skill matrix retrieved successfully',
         topic: {
@@ -639,7 +683,7 @@ module.exports = {
           name: topic.name,
           slug: topic.slug,
         },
-        skillMatrix,
+        skillMatrix: populatedSkillMatrix,
       });
 
     } catch (err) {
@@ -677,6 +721,9 @@ module.exports = {
       const { id } = req.params;
       const {
         grade,
+        gradeOrder,
+        stage,
+        board,
         subTopics,
         learningObjectives,
         prerequisites,
@@ -696,14 +743,26 @@ module.exports = {
         });
       }
 
-      if (!grade || isNaN(grade)) {
+      if (!grade || typeof grade !== 'string') {
         return res.badRequest({
           error: 'Bad Request',
-          message: 'Valid grade is required',
+          message: 'Valid grade code is required (e.g., GRADE_1, GRADE_6)',
         });
       }
 
-      const gradeNum = parseInt(grade);
+      if (!gradeOrder || typeof gradeOrder !== 'number') {
+        return res.badRequest({
+          error: 'Bad Request',
+          message: 'Valid gradeOrder is required',
+        });
+      }
+
+      if (!stage) {
+        return res.badRequest({
+          error: 'Bad Request',
+          message: 'Valid stage is required',
+        });
+      }
 
       // Check if topic exists
       const topic = await Topic.findOne({ id });
@@ -717,7 +776,7 @@ module.exports = {
       // Check if skill matrix already exists for this topic-grade
       const existing = await SkillMatrix.findOne({
         topicId: id,
-        grade: gradeNum,
+        grade: grade,
       });
 
       if (existing) {
@@ -730,7 +789,10 @@ module.exports = {
       // Create skill matrix entry
       const skillMatrix = await SkillMatrix.create({
         topicId: id,
-        grade: gradeNum,
+        grade: grade,
+        gradeOrder: gradeOrder,
+        stage: stage,
+        board: board,
         subTopics,
         learningObjectives,
         prerequisites,
@@ -743,9 +805,12 @@ module.exports = {
         metadata,
       }).fetch();
 
+      // Populate SubTopic data for consistency
+      const populatedSkillMatrix = await SkillMatrix.populateSubTopics(skillMatrix);
+
       return res.status(201).json({
         message: 'Skill matrix created successfully',
-        skillMatrix,
+        skillMatrix: populatedSkillMatrix,
       });
 
     } catch (err) {
@@ -770,6 +835,9 @@ module.exports = {
     try {
       const { id, grade } = req.params;
       const {
+        gradeOrder,
+        stage,
+        board,
         subTopics,
         learningObjectives,
         prerequisites,
@@ -790,14 +858,12 @@ module.exports = {
         });
       }
 
-      if (!grade || isNaN(grade)) {
+      if (!grade || typeof grade !== 'string') {
         return res.badRequest({
           error: 'Bad Request',
-          message: 'Valid grade is required',
+          message: 'Valid grade code is required',
         });
       }
-
-      const gradeNum = parseInt(grade);
 
       // Check if topic exists
       const topic = await Topic.findOne({ id });
@@ -811,7 +877,7 @@ module.exports = {
       // Check if skill matrix exists
       const existing = await SkillMatrix.findOne({
         topicId: id,
-        grade: gradeNum,
+        grade: grade,
       });
 
       if (!existing) {
@@ -823,6 +889,9 @@ module.exports = {
 
       // Build update object
       const updates = {};
+      if (gradeOrder !== undefined) updates.gradeOrder = gradeOrder;
+      if (stage !== undefined) updates.stage = stage;
+      if (board !== undefined) updates.board = board;
       if (subTopics !== undefined) updates.subTopics = subTopics;
       if (learningObjectives !== undefined) updates.learningObjectives = learningObjectives;
       if (prerequisites !== undefined) updates.prerequisites = prerequisites;
@@ -838,7 +907,7 @@ module.exports = {
       // Update skill matrix
       const updatedSkillMatrix = await SkillMatrix.updateOne({
         topicId: id,
-        grade: gradeNum,
+        grade: grade,
       }).set(updates);
 
       if (!updatedSkillMatrix) {
@@ -848,9 +917,12 @@ module.exports = {
         });
       }
 
+      // Populate SubTopic data for consistency
+      const populatedSkillMatrix = await SkillMatrix.populateSubTopics(updatedSkillMatrix);
+
       return res.ok({
         message: 'Skill matrix updated successfully',
-        skillMatrix: updatedSkillMatrix,
+        skillMatrix: populatedSkillMatrix,
       });
 
     } catch (err) {
@@ -881,14 +953,12 @@ module.exports = {
         });
       }
 
-      if (!grade || isNaN(grade)) {
+      if (!grade || typeof grade !== 'string') {
         return res.badRequest({
           error: 'Bad Request',
-          message: 'Valid grade is required',
+          message: 'Valid grade code is required',
         });
       }
-
-      const gradeNum = parseInt(grade);
 
       // Check if topic exists
       const topic = await Topic.findOne({ id });
@@ -902,7 +972,7 @@ module.exports = {
       // Check if skill matrix exists
       const skillMatrix = await SkillMatrix.findOne({
         topicId: id,
-        grade: gradeNum,
+        grade: grade,
       });
 
       if (!skillMatrix) {
@@ -915,14 +985,14 @@ module.exports = {
       // Soft delete by setting isActive to false
       await SkillMatrix.updateOne({
         topicId: id,
-        grade: gradeNum,
+        grade: grade,
       }).set({ isActive: false });
 
       return res.ok({
         message: 'Skill matrix deactivated successfully',
         skillMatrix: {
           topicId: id,
-          grade: gradeNum,
+          grade: grade,
           isActive: false,
         },
       });
@@ -973,11 +1043,16 @@ module.exports = {
       }
 
       // Get skill matrix entry
-      const skillMatrix = await SkillMatrix.findOne({
+      // Admin sees all entries, non-authenticated and non-admin users see only active ones
+      const query = {
         topicId: id,
         grade: gradeNum,
-        isActive: true,
-      });
+      };
+      if (!req.user || req.user.role !== 'admin') {
+        query.isActive = true;
+      }
+      
+      const skillMatrix = await SkillMatrix.findOne(query);
 
       if (!skillMatrix) {
         return res.notFound({

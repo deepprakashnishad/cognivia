@@ -46,6 +46,7 @@ module.exports = async function isAuthenticated(req, res, proceed) {
     const decoded = jwt.verify(token, jwtSecret);
     // Fetch user from database
     const user = await AppUser.findOne({ id: decoded.userId });
+    console.log(user);
     if (!user) {
       return res.status(401).json({
         error: 'Unauthorized',

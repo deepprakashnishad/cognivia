@@ -7,7 +7,7 @@ export interface GenerateQuestionButtonProps {
   subTopic?: string | null;
   variant?: 'button' | 'empty-state';
   className?: string;
-  onGenerate?: (skills: Tag[], domains?: Tag[], expertise?: string | null) => void;
+  onGenerate?: (skills: Tag[], domains?: Tag[], expertise?: string | null, response?: any) => void | Promise<void>;
 }
 
 const GenerateQuestionButton: React.FC<GenerateQuestionButtonProps> = ({
@@ -45,31 +45,30 @@ const GenerateQuestionButton: React.FC<GenerateQuestionButtonProps> = ({
 
     setGenerating(true);
     try {
-      if (onGenerate) {
-        await onGenerate(selectedSkills, selectedDomains, selectedExpertise || null);
-      } else {
-        // Default behavior: generate question via API
-        const api = (await import('../services/api')).default;
-        const topics = [
-          ...(topicId ? [topicId] : []),
-          ...(subTopic ? [subTopic] : []),
-        ];
-        const response = await api.post('/api/question/generate', {
-          topics: topics.length > 0 ? topics : selectedSkills.map(s => s.name),
-          topicId,
-          subTopics: subTopic ? [subTopic] : undefined,
-          grade: grade || undefined,
-          subTopic,
-          domain: selectedDomains[0]?.name,
-          expertise: selectedExpertise || undefined,
-          assessmentType: 'hybrid',
-          assessmentMode: 'practice',
-          skills: selectedSkills.map(s => s.name),
-        });
+      // Generate question via API
+      const api = (await import('../services/api')).default;
+      const topics = [
+        ...(topicId ? [topicId] : []),
+        ...(subTopic ? [subTopic] : []),
+      ];
+      const response = await api.post('/api/question/generate', {
+        topics: topics.length > 0 ? topics : selectedSkills.map(s => s.name),
+        topicId,
+        subTopics: subTopic ? [subTopic] : undefined,
+        grade: grade || undefined,
+        subTopic,
+        domain: selectedDomains[0]?.name,
+        expertise: selectedExpertise || undefined,
+        assessmentType: 'hybrid',
+        assessmentMode: 'practice',
+        skills: selectedSkills.map(s => s.name),
+      });
 
-        // Optionally refresh the page or redirect
-        window.location.reload();
+      // Call the onGenerate callback with the response
+      if (onGenerate) {
+        await onGenerate(selectedSkills, selectedDomains, selectedExpertise || null, response.data);
       }
+      
       handleCloseModal();
     } catch (err) {
       console.error('Error generating question:', err);
@@ -183,7 +182,7 @@ const GenerateQuestionModal: React.FC<GenerateQuestionModalProps> = ({
   generating,
 }) => {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/10 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-blue-500/10 backdrop-blur-sm">
       <div className="bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
         {/* Header */}
         <div className="flex items-center justify-between p-6 border-b border-border">

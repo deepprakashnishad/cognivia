@@ -267,12 +267,24 @@ module.exports = {
         });
       }
       
-      // Type checking
+      // Type checking - only validate if variable has a non-null/undefined value
+      // For optional variables, null/undefined should be allowed without type errors
       if (varName in variables) {
-        const actualType = Array.isArray(variables[varName]) ? 'array' : typeof variables[varName];
+        const value = variables[varName];
+        
+        // Skip type checking for optional variables with null/undefined values
+        if (!varConfig.required && (value === null || value === undefined)) {
+          continue; // Optional variables can be null/undefined
+        }
+        
+        // typeof null is 'object', handle it specially
+        const actualType = value === null ? 'null' : 
+                          Array.isArray(value) ? 'array' : 
+                          typeof value;
         const expectedType = varConfig.type;
         
-        if (expectedType && actualType !== expectedType) {
+        // Type validation
+        if (expectedType && actualType !== expectedType && actualType !== 'null') {
           typeErrors.push({
             variable: varName,
             expected: expectedType,
@@ -280,13 +292,15 @@ module.exports = {
           });
         }
         
-        // Enum validation
-        if (varConfig.enum && !varConfig.enum.includes(variables[varName])) {
-          enumErrors.push({
-            variable: varName,
-            validValues: varConfig.enum,
-            receivedValue: variables[varName]
-          });
+        // Enum validation (skip if null/undefined for optional variables)
+        if (varConfig.enum && value !== null && value !== undefined) {
+          if (!varConfig.enum.includes(value)) {
+            enumErrors.push({
+              variable: varName,
+              validValues: varConfig.enum,
+              receivedValue: value
+            });
+          }
         }
       }
     }

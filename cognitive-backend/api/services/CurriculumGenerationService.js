@@ -39,11 +39,12 @@ module.exports = {
    *
    * @param {Object} options
    * @param {string} options.topicSlug - Topic slug to generate curriculum for
+   * @param {Array<string>} [options.grades=[]] - Optional array of grade codes to generate (uses topic.grades if empty)
    * @param {string} [options.board] - Optional board filter (CBSE, ICSE, etc.)
    * @param {boolean} [options.regenerate=false] - If true, regenerate even if approved exists
    * @returns {Promise<Object>} Generation summary
    */
-  generateForTopic: async function({ topicSlug, board = null, regenerate = false }) {
+  generateForTopic: async function({ topicSlug, grades=[], board = null, regenerate = false }) {
     try {
       // ── Step 1: Fetch topic ────────────────────────────────────────────
       const topic = await Topic.findOne({ slug: topicSlug });
@@ -52,12 +53,23 @@ module.exports = {
         throw new Error(`Topic not found: ${topicSlug}`);
       }
 
+      // Determine which grades to use: parameter grades or topic grades
+      const targetGrades = (grades && grades.length > 0) ? grades : topic.grades;
+
+      // Validate that target grades are defined
+      if (!targetGrades || !Array.isArray(targetGrades) || targetGrades.length === 0) {
+        throw new Error(
+          `Topic "${topic.name}" is missing grades. Please add grades to the topic before generating curriculum.`
+        );
+      }
+
       if (!topic.gradeRange || !topic.gradeRange.min || !topic.gradeRange.max) {
         throw new Error(`Topic ${topicSlug} has invalid gradeRange`);
       }
 
       sails.log.info(
-        `[CurriculumGenerationService] Starting generation for topic: ${topic.name}`
+        `[CurriculumGenerationService] Starting generation for topic: ${topic.name} ` +
+        `(using ${grades && grades.length > 0 ? 'specified' : 'topic'} grades: ${targetGrades.join(', ')})`
       );
 
       // ── Step 2: Load GRADES constant ───────────────────────────────────
@@ -68,11 +80,16 @@ module.exports = {
       }
 
       // ── Step 3: Compute allowed grades (DETERMINISTIC) ─────────────────
-      const allowedGrades = this._computeAllowedGrades(topic, GRADES);
+      // Filter target grades to only include valid grades from grading.GRADES
+      const validGradeCodes = GRADES.map(g => g.code);
+      const allowedGrades = GRADES.filter(grade => 
+        targetGrades.includes(grade.code) && validGradeCodes.includes(grade.code)
+      );
 
       if (allowedGrades.length === 0) {
         sails.log.warn(
-          `[CurriculumGenerationService] No grades match topic ${topicSlug} range`
+          `[CurriculumGenerationService] No valid grades found for topic ${topicSlug}. ` +
+          `Target grades: ${targetGrades.join(', ')}`
         );
         return {
           processed: [],
@@ -99,9 +116,7 @@ module.exports = {
           if (!regenerate) {
             const existing = await SkillMatrix.findOne({
               topicId: topic.id,
-              grade: grade.code,
-              board: board || null,
-              reviewStatus: 'approved',
+              grade: grade.code
             });
 
             if (existing) {
@@ -126,58 +141,6 @@ module.exports = {
             board
           );
 
-          // const generatedContent = {
-          //   applies: true,
-          //   subTopics: [
-          //     {
-          //       name: 'Introduction to JavaScript',
-          //       description: 'Introduction to JavaScript, its uses and basic syntax.',
-          //       proficiencyLevel: 'novice',
-          //       allowedResources: [Array],
-          //       learningObjectives: [Array]
-          //     },
-          //     {
-          //       name: 'Variables and Data Types',
-          //       description: 'Understanding of JavaScript variables and different data types.',
-          //       proficiencyLevel: 'developing',
-          //       allowedResources: [Array],
-          //       learningObjectives: [Array]
-          //     },
-          //     {
-          //       name: 'Operators',
-          //       description: 'Understanding of basic arithmetic and logical operators in JavaScript.',
-          //       proficiencyLevel: 'developing',
-          //       allowedResources: [Array],
-          //       learningObjectives: [Array]
-          //     },
-          //     {
-          //       name: 'Control Structures',
-          //       description: 'Understanding of control structures like conditionals and loops.',
-          //       proficiencyLevel: 'competent',
-          //       allowedResources: [],
-          //       learningObjectives: []
-          //     },
-          //     {
-          //       name: 'Functions',
-          //       description: 'Understanding of JavaScript functions and their uses.',
-          //       proficiencyLevel: 'advanced',
-          //       allowedResources: [],
-          //       learningObjectives: []
-          //     }
-          //   ],
-          //   learningObjectives: [
-          //     'Understand the purpose and syntax of JavaScript',
-          //     'Declare variables and identify data types',
-          //     'Use arithmetic and logical operators',
-          //     'Implement conditionals and loops',
-          //     'Define and call functions'
-          //   ],
-          //   bloomLevels: [ 'understand', 'apply', 'analyze' ],
-          //   difficultyRange: { min: 26, max: 30 },
-          //   prerequisites: [ { grade: 'GRADE_5', subTopicName: 'Introduction to Programming' } ],
-          //   estimatedHours: 12
-          // };
-
           console.log('Generated content:', generatedContent);
 
           if(generatedContent.applies){
@@ -185,7 +148,88 @@ module.exports = {
               // Validate generated content
               CurriculumValidationService.validate(generatedContent, grade);
 
-              // Determine version number
+              // ── Step 1: Create SubTopic records and collect slugs ─────────
+              const subTopicSlugs = [];
+
+              if (generatedContent.subTopics && generatedContent.subTopics.length > 0) {
+                sails.log.info(
+                  `[CurriculumGenerationService] Creating ${generatedContent.subTopics.length} sub-topics for ${grade.code}...`
+                );
+
+                for (const subTopicData of generatedContent.subTopics) {
+                  // Map proficiencyLevel to complexity
+                  let complexity = 'basic';
+                  if (subTopicData.proficiencyLevel) {
+                    const proficiencyMapping = {
+                      'novice': 'basic',
+                      'developing': 'intermediate',
+                      'competent': 'intermediate',
+                      'advanced': 'advanced',
+                      'expert': 'expert'
+                    };
+                    complexity = proficiencyMapping[subTopicData.proficiencyLevel] || 'basic';
+                  }
+                  console.log('Sub-topic data:', subTopicData, 'Mapped complexity:', complexity);
+                  try {
+                    // Generate slug manually (beforeCreate hook may not fire with .fetch())
+                    const slug = subTopicData.name
+                      .toLowerCase()
+                      .replace(/[^a-z0-9]+/g, '-')
+                      .replace(/^-|-$/g, '');
+
+                    // Try to create new sub-topic
+                    const subTopic = await SubTopic.create({
+                      slug: slug,
+                      name: subTopicData.name,
+                      description: subTopicData.description,
+                      complexity: complexity,
+                      learningOutcomes: subTopicData.learningObjectives || [],
+                      resources: subTopicData.allowedResources || [],
+                      metadata: {
+                        proficiencyLevel: subTopicData.proficiencyLevel,
+                        generatedBy: 'ai',
+                        generatedForTopic: topic.id,
+                        generatedForGrade: grade.code,
+                      }
+                    }).fetch();
+
+                    sails.log.info(
+                      `[CurriculumGenerationService] Created sub-topic: "${subTopic.name}" (slug: ${subTopic.slug})`
+                    );
+
+                    subTopicSlugs.push(subTopic.slug);
+
+                  } catch (createError) {
+                    // If unique constraint error (slug already exists), reuse existing sub-topic
+                    if (createError.code === 'E_UNIQUE') {
+                      // Generate slug same way the model does to find existing record
+                      const slug = subTopicData.name
+                        .toLowerCase()
+                        .replace(/[^a-z0-9]+/g, '-')
+                        .replace(/^-|-$/g, '');
+
+                      const existingSubTopic = await SubTopic.findOne({ slug });
+
+                      if (existingSubTopic) {
+                        sails.log.info(
+                          `[CurriculumGenerationService] Reusing existing sub-topic: "${existingSubTopic.name}" (slug: ${existingSubTopic.slug})`
+                        );
+                        subTopicSlugs.push(existingSubTopic.slug);
+                      } else {
+                        throw new Error(`Failed to create or find sub-topic: ${subTopicData.name}`);
+                      }
+                    } else {
+                      throw createError;
+                    }
+                  }
+                }
+
+                sails.log.info(
+                  `[CurriculumGenerationService] Created/reused ${subTopicSlugs.length} sub-topics for ${grade.code}`
+                );
+              }
+
+              // ── Step 2: Determine version number ──────────────────────────
               const existingVersions = await SkillMatrix.find({
                 topicId: topic.id,
                 grade: grade.code,
@@ -196,14 +240,14 @@ module.exports = {
                 ? (existingVersions[0].version || 1) + 1
                 : 1;
 
-              // Save as DRAFT (never auto-activate)
+              // ── Step 3: Save SkillMatrix with sub-topic slugs ─────────────
               const skillMatrix = await SkillMatrix.create({
                 topicId: topic.id,
                 grade: grade.code,
                 gradeOrder: grade.order,
                 stage: grade.stage,
                 board: board || null,
-                subTopics: generatedContent.subTopics,
+                subTopics: subTopicSlugs, // Array of slugs, not objects
                 learningObjectives: generatedContent.learningObjectives,
                 prerequisites: generatedContent.prerequisites || [],
                 difficultyRange: generatedContent.difficultyRange,
@@ -218,35 +262,36 @@ module.exports = {
               }).fetch();
 
               sails.log.info(
-                `[CurriculumGenerationService] Successfully generated ${grade.code} (version ${nextVersion})`
+                `[CurriculumGenerationService] Successfully generated ${grade.code} (version ${nextVersion}) with ${subTopicSlugs.length} sub-topics`
               );
 
               results.processed.push({
                 gradeCode: grade.code,
                 version: nextVersion,
                 skillMatrixId: skillMatrix.id,
+                subTopicsCreated: subTopicSlugs.length,
               });
             } catch (error) {
-              sails.log.error(error);
+              sails.log.error(`[CurriculumGenerationService] Error generating ${grade.code}:`, error);
               // Handle validation errors specifically
-              if (gradeError.code === 'VALIDATION_ERROR') {
+              if (error.code === 'VALIDATION_ERROR') {
                 sails.log.error(
                   `[CurriculumGenerationService] Validation failed for ${grade.code}. AI call prevented.`
                 );
                 results.failed.push({
                   gradeCode: grade.code,
                   error: 'Prompt validation failed',
-                  details: gradeError.message,
+                  details: error.message,
                   type: 'validation',
                 });
               } else {
                 sails.log.error(
                   `[CurriculumGenerationService] Failed to generate ${grade.code}:`,
-                  gradeError
+                  error
                 );
                 results.failed.push({
                   gradeCode: grade.code,
-                  error: gradeError.message,
+                  error: error.message,
                   type: 'generation',
                 });
               }
@@ -257,25 +302,23 @@ module.exports = {
           
 
         } catch (gradeError) {
-          // Handle validation errors specifically
+          // Catch errors from AI generation or other grade-level failures
+          sails.log.error(
+            `[CurriculumGenerationService] Failed to process ${grade.code}:`,
+            gradeError
+          );
+          
           if (gradeError.code === 'VALIDATION_ERROR') {
-            sails.log.error(
-              `[CurriculumGenerationService] Validation failed for ${grade.code}. AI call prevented.`
-            );
             results.failed.push({
               gradeCode: grade.code,
-              error: 'Prompt validation failed',
+              error: 'Validation failed',
               details: gradeError.message,
               type: 'validation',
             });
           } else {
-            sails.log.error(
-              `[CurriculumGenerationService] Failed to generate ${grade.code}:`,
-              gradeError
-            );
             results.failed.push({
               gradeCode: grade.code,
-              error: gradeError.message,
+              error: gradeError.message || 'Generation failed',
               type: 'generation',
             });
           }
@@ -311,48 +354,193 @@ module.exports = {
   },
 
   /**
-   * Compute allowed grades for a topic (DETERMINISTIC).
+   * Regenerate curriculum for an existing skill matrix entry.
+   * 
+   * Fetches the skill matrix, generates new AI content for that grade,
+   * and UPDATES the existing skill matrix (does not create new version).
    *
-   * RULES:
-   * - grade.order must be within topic.gradeRange [min, max]
-   * - If topic.professionalExtension === true, include higher stages
-   * - Only grades from GRADES constant are allowed
-   * - AI NEVER decides the grade list
-   *
-   * @param {Object} topic - Topic record
-   * @param {Array} GRADES - GRADES constant from config
-   * @returns {Array} Filtered grade objects
-   * @private
+   * @param {Object} options
+   * @param {string} options.skillMatrixId - ID of the skill matrix to regenerate
+   * @returns {Promise<Object>} Regeneration result
    */
-  _computeAllowedGrades: function(topic, GRADES) {
-    const minGrade = topic.gradeRange.min;
-    const maxGrade = topic.gradeRange.max;
+  regenerateSkillMatrix: async function({ skillMatrixId }) {
+    try {
+      // ── Step 1: Fetch existing skill matrix ────────────────────────────
+      const skillMatrix = await SkillMatrix.findOne({ id: skillMatrixId });
 
-    // Find grade orders for min/max codes
-    const minGradeEntry = GRADES.find(g => g.order === minGrade);
-    const maxGradeEntry = GRADES.find(g => g.order === maxGrade);
+      if (!skillMatrix) {
+        throw new Error(`Skill matrix not found: ${skillMatrixId}`);
+      }
 
-    if (!minGradeEntry || !maxGradeEntry) {
-      throw new Error(
-        `Invalid gradeRange codes: min=${minGrade}, max=${maxGrade}`
+      sails.log.info(
+        `[CurriculumGenerationService] Regenerating skill matrix ${skillMatrixId} for grade ${skillMatrix.grade}`
       );
+
+      // ── Step 2: Fetch related topic ────────────────────────────────────
+      const topic = await Topic.findOne({ id: skillMatrix.topicId });
+
+      if (!topic) {
+        throw new Error(`Topic not found for skill matrix: ${skillMatrix.topicId}`);
+      }
+
+      // ── Step 3: Load GRADES constant and find grade details ────────────
+      const GRADES = grading.GRADES;
+
+      if (!Array.isArray(GRADES) || GRADES.length === 0) {
+        throw new Error('GRADES constant not found in grading utility');
+      }
+
+      const grade = GRADES.find(g => g.code === skillMatrix.grade);
+
+      if (!grade) {
+        throw new Error(`Grade not found in GRADES constant: ${skillMatrix.grade}`);
+      }
+
+      // ── Step 4: Generate curriculum via AI ──────────────────────────────
+      sails.log.info(
+        `[CurriculumGenerationService] Calling AI for ${grade.code}...`
+      );
+
+      const generatedContent = await AICurriculumService.generateSkillMatrix(
+        topic,
+        grade,
+        skillMatrix.board
+      );
+
+      console.log('Generated content:', generatedContent);
+
+      if (!generatedContent.applies) {
+        sails.log.info(
+          `[CurriculumGenerationService] Topic not applicable for ${grade.code}: ${generatedContent.reason}`
+        );
+        return {
+          success: false,
+          reason: 'topic_not_applicable',
+          message: generatedContent.reason,
+        };
+      }
+
+      // ── Step 5: Validate generated content ──────────────────────────────
+      CurriculumValidationService.validate(generatedContent, grade);
+
+      // ── Step 6: Create SubTopic records and collect slugs ───────────────
+      const subTopicSlugs = [];
+
+      if (generatedContent.subTopics && generatedContent.subTopics.length > 0) {
+        sails.log.info(
+          `[CurriculumGenerationService] Creating ${generatedContent.subTopics.length} sub-topics for ${grade.code}...`
+        );
+
+        for (const subTopicData of generatedContent.subTopics) {
+          // Map proficiencyLevel to complexity
+          let complexity = 'basic';
+          if (subTopicData.proficiencyLevel) {
+            const proficiencyMapping = {
+              'novice': 'basic',
+              'developing': 'intermediate',
+              'competent': 'intermediate',
+              'advanced': 'advanced',
+              'expert': 'expert'
+            };
+            complexity = proficiencyMapping[subTopicData.proficiencyLevel] || 'basic';
+          }
+
+          try {
+            // Generate slug manually (beforeCreate hook may not fire with .fetch())
+            const slug = subTopicData.name
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, '-')
+              .replace(/^-|-$/g, '');
+
+            // Try to create new sub-topic
+            const subTopic = await SubTopic.create({
+              slug: slug,
+              name: subTopicData.name,
+              description: subTopicData.description,
+              complexity: complexity,
+              learningOutcomes: subTopicData.learningObjectives || [],
+              resources: subTopicData.allowedResources || [],
+              metadata: {
+                proficiencyLevel: subTopicData.proficiencyLevel,
+                generatedBy: 'ai',
+                generatedForTopic: topic.id,
+                generatedForGrade: grade.code,
+              }
+            }).fetch();
+
+            sails.log.info(
+              `[CurriculumGenerationService] Created sub-topic: "${subTopic.name}" (slug: ${subTopic.slug})`
+            );
+
+            subTopicSlugs.push(subTopic.slug);
+
+          } catch (createError) {
+            // If unique constraint error (slug already exists), reuse existing sub-topic
+            if (createError.code === 'E_UNIQUE') {
+              // Generate slug same way the model does to find existing record
+              const slug = subTopicData.name
+                .toLowerCase()
+                .replace(/[^a-z0-9]+/g, '-')
+                .replace(/^-|-$/g, '');
+
+              const existingSubTopic = await SubTopic.findOne({ slug });
+
+              if (existingSubTopic) {
+                sails.log.info(
+                  `[CurriculumGenerationService] Reusing existing sub-topic: "${existingSubTopic.name}" (slug: ${existingSubTopic.slug})`
+                );
+                subTopicSlugs.push(existingSubTopic.slug);
+              } else {
+                throw new Error(`Failed to create or find sub-topic: ${subTopicData.name}`);
+              }
+            } else {
+              throw createError;
+            }
+          }
+        }
+
+        sails.log.info(
+          `[CurriculumGenerationService] Created/reused ${subTopicSlugs.length} sub-topics for ${grade.code}`
+        );
+      }
+
+      // ── Step 7: Update existing SkillMatrix ─────────────────────────────
+      const updatedSkillMatrix = await SkillMatrix.updateOne({ id: skillMatrixId })
+        .set({
+          subTopics: subTopicSlugs, // Array of slugs, not objects
+          learningObjectives: generatedContent.learningObjectives,
+          prerequisites: generatedContent.prerequisites || [],
+          difficultyRange: generatedContent.difficultyRange,
+          estimatedHours: generatedContent.estimatedHours || 0,
+          bloomLevels: generatedContent.bloomLevels,
+          realWorldApplications: generatedContent.realWorldApplications || [],
+          commonMisconceptions: generatedContent.commonMisconceptions || [],
+          generatedBy: 'ai',
+          updatedAt: Date.now(),
+        });
+
+      if (!updatedSkillMatrix) {
+        throw new Error('Failed to update skill matrix');
+      }
+
+      sails.log.info(
+        `[CurriculumGenerationService] Successfully regenerated skill matrix ${skillMatrixId} with ${subTopicSlugs.length} sub-topics`
+      );
+
+      return {
+        success: true,
+        skillMatrixId: skillMatrixId,
+        gradeCode: grade.code,
+        subTopicsCreated: subTopicSlugs.length,
+        updated: true,
+      };
+
+    } catch (error) {
+      sails.log.error('[CurriculumGenerationService] Regeneration failed:', error);
+      throw error;
     }
-
-    const minOrder = minGradeEntry.order;
-    const maxOrder = maxGradeEntry.order;
-
-    // Filter grades within range
-    let allowedGrades = GRADES.filter(grade => {
-      return grade.order >= minOrder && grade.order <= maxOrder;
-    });
-
-    // If professionalExtension enabled, include higher stages
-    if (topic.professionalExtension === true) {
-      const higherGrades = GRADES.filter(grade => grade.order > maxOrder);
-      allowedGrades = allowedGrades.concat(higherGrades);
-    }
-
-    return allowedGrades;
   },
+
+  // _computeAllowedGrades method removed - now using direct filtering from topic.grades
 
 };

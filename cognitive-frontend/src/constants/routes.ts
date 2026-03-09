@@ -153,7 +153,7 @@ export const getDefaultRouteForRole = (role: 'student' | 'educator' | 'admin'): 
     case 'educator':
       return EDUCATOR_ROUTES.DASHBOARD;
     case 'admin':
-      return ADMIN_ROUTES.DASHBOARD;
+      return '/admin';
     default:
       return PUBLIC_ROUTES.LOGIN;
   }

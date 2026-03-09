@@ -1,7 +1,7 @@
 /**
- * Admin & Teacher Seeder
+ * Admin & Educator Seeder
  * 
- * Seeds 2 admin users and 10 teacher users
+ * Seeds 2 admin users and 10 educator users
  * Can be run independently or via run-all-seeders
  */
 
@@ -24,13 +24,13 @@ const admins = [
   }
 ];
 
-const teachers = [
+const educators = [
   {
     firstName: 'Rajesh',
     lastName: 'Mehta',
     email: 'rajesh.mehta@test.com',
-    password: 'Teacher@123',
-    role: 'teacher',
+    password: 'Educator@123',
+    role: 'educator',
     specialization: 'Mathematics',
     institution: 'Test School',
     location: 'Mumbai'
@@ -39,8 +39,8 @@ const teachers = [
     firstName: 'Sunita',
     lastName: 'Desai',
     email: 'sunita.desai@test.com',
-    password: 'Teacher@123',
-    role: 'teacher',
+    password: 'Educator@123',
+    role: 'educator',
     specialization: 'Physics',
     institution: 'Test School',
     location: 'Delhi'
@@ -49,8 +49,8 @@ const teachers = [
     firstName: 'Vikram',
     lastName: 'Iyer',
     email: 'vikram.iyer@test.com',
-    password: 'Teacher@123',
-    role: 'teacher',
+    password: 'Educator@123',
+    role: 'educator',
     specialization: 'Chemistry',
     institution: 'Test School',
     location: 'Bangalore'
@@ -59,8 +59,8 @@ const teachers = [
     firstName: 'Kavita',
     lastName: 'Nair',
     email: 'kavita.nair@test.com',
-    password: 'Teacher@123',
-    role: 'teacher',
+    password: 'Educator@123',
+    role: 'educator',
     specialization: 'Biology',
     institution: 'Test School',
     location: 'Chennai'
@@ -69,8 +69,8 @@ const teachers = [
     firstName: 'Amit',
     lastName: 'Joshi',
     email: 'amit.joshi@test.com',
-    password: 'Teacher@123',
-    role: 'teacher',
+    password: 'Educator@123',
+    role: 'educator',
     specialization: 'English',
     institution: 'Test School',
     location: 'Pune'
@@ -79,8 +79,8 @@ const teachers = [
     firstName: 'Meena',
     lastName: 'Kulkarni',
     email: 'meena.kulkarni@test.com',
-    password: 'Teacher@123',
-    role: 'teacher',
+    password: 'Educator@123',
+    role: 'educator',
     specialization: 'History',
     institution: 'Test School',
     location: 'Hyderabad'
@@ -89,8 +89,8 @@ const teachers = [
     firstName: 'Sanjay',
     lastName: 'Rao',
     email: 'sanjay.rao@test.com',
-    password: 'Teacher@123',
-    role: 'teacher',
+    password: 'Educator@123',
+    role: 'educator',
     specialization: 'Geography',
     institution: 'Test School',
     location: 'Kolkata'
@@ -99,8 +99,8 @@ const teachers = [
     firstName: 'Pooja',
     lastName: 'Agarwal',
     email: 'pooja.agarwal@test.com',
-    password: 'Teacher@123',
-    role: 'teacher',
+    password: 'Educator@123',
+    role: 'educator',
     specialization: 'Computer Science',
     institution: 'Test School',
     location: 'Ahmedabad'
@@ -109,8 +109,8 @@ const teachers = [
     firstName: 'Deepak',
     lastName: 'Chopra',
     email: 'deepak.chopra@test.com',
-    password: 'Teacher@123',
-    role: 'teacher',
+    password: 'Educator@123',
+    role: 'educator',
     specialization: 'Economics',
     institution: 'Test School',
     location: 'Jaipur'
@@ -119,20 +119,20 @@ const teachers = [
     firstName: 'Neha',
     lastName: 'Gupta',
     email: 'neha.gupta@test.com',
-    password: 'Teacher@123',
-    role: 'teacher',
+    password: 'Educator@123',
+    role: 'educator',
     specialization: 'Political Science',
     institution: 'Test School',
     location: 'Lucknow'
   }
 ];
 
-async function seedAdminsAndTeachers() {
+async function seedAdminsAndEducators() {
   try {
-    console.log('🌱 Starting Admin & Teacher Seeder...');
+    console.log('🌱 Starting Admin & Educator Seeder...');
 
     let adminCount = 0;
-    let teacherCount = 0;
+    let educatorCount = 0;
 
     // Seed Admins
     console.log('\n📋 Seeding Admins...');
@@ -160,15 +160,15 @@ async function seedAdminsAndTeachers() {
       adminCount++;
     }
 
-    // Seed Teachers
-    console.log('\n👨‍🏫 Seeding Teachers...');
-    for (const teacherData of teachers) {
-      const { email, password, role, firstName, lastName, specialization, institution, location } = teacherData;
+    // Seed Educators
+    console.log('\n👨‍🏫 Seeding Educators...');
+    for (const educatorData of educators) {
+      const { email, password, role, firstName, lastName, specialization, institution, location } = educatorData;
 
       // Check if user already exists
       const existingUser = await AppUser.findOne({ email });
       if (existingUser) {
-        console.log(`⏭️  Teacher ${email} already exists, skipping...`);
+        console.log(`⏭️  Educator ${email} already exists, skipping...`);
         continue;
       }
 
@@ -178,14 +178,14 @@ async function seedAdminsAndTeachers() {
         password, // plain text, will be hashed by model
         emailVerified: true,
         authMethod: 'email',
-        role: 'teacher',
+        role: 'educator',
         status: 'active'
       }).fetch();
 
-      console.log(`✅ Created Teacher: ${firstName} ${lastName} (${specialization}) - ${email}`);
-      teacherCount++;
+      console.log(`✅ Created Educator: ${firstName} ${lastName} (${specialization}) - ${email}`);
+      educatorCount++;
 
-      // TODO: If Educator/Teacher model exists, create profile here
+      // TODO: If Educator/Educator model exists, create profile here
       // Example:
       // const educator = await Educator.create({
       //   userId: appUser.id,
@@ -197,19 +197,19 @@ async function seedAdminsAndTeachers() {
       // }).fetch();
     }
 
-    console.log('\n✨ Admin & Teacher seeding completed successfully!');
+    console.log('\n✨ Admin & Educator seeding completed successfully!');
     console.log(`📊 Admins seeded: ${adminCount}`);
-    console.log(`📊 Teachers seeded: ${teacherCount}`);
-    console.log(`📊 Total users seeded: ${adminCount + teacherCount}`);
+    console.log(`📊 Educators seeded: ${educatorCount}`);
+    console.log(`📊 Total users seeded: ${adminCount + educatorCount}`);
 
   } catch (error) {
-    console.error('❌ Error seeding admins and teachers:', error);
+    console.error('❌ Error seeding admins and educators:', error);
     throw error;
   }
 }
 
 // Export for use in run-all-seeders
-module.exports = seedAdminsAndTeachers;
+module.exports = seedAdminsAndEducators;
 
 // Allow running independently
 if (require.main === module) {
@@ -229,7 +229,7 @@ if (require.main === module) {
     }
 
     try {
-      await seedAdminsAndTeachers();
+      await seedAdminsAndEducators();
       sails.lower();
       process.exit(0);
     } catch (error) {

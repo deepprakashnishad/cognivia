@@ -12,3 +12,6 @@ export type { InputProps } from './Input';
 
 export { Card } from './Card';
 export type { CardProps } from './Card';
+
+export { default as EmptyState } from './EmptyState';
+export { default as LoadingSpinner } from './LoadingSpinner';

@@ -8,8 +8,6 @@
  * https://sailsjs.com/anatomy/config/routes-js
  */
 
-const { policies } = require("./policies");
-
 module.exports.routes = {
 
   /***************************************************************************
@@ -64,6 +62,19 @@ module.exports.routes = {
   'PUT /api/student/profile': { controller: 'StudentController', action: 'updateProfile', policies: ['isAuthenticated'] },
   'PATCH /api/student/profile/status': { controller: 'StudentController', action: 'updateStatus', policies: ['isAuthenticated'] },
 
+  // Student management (admin/educator only)
+  'GET /api/students': { controller: 'StudentController', action: 'list', policies: ['isAuthenticated'] },
+  'POST /api/students': { controller: 'StudentController', action: 'create', policies: ['isAuthenticated'] },
+  'GET /api/students/filters/grades': { controller: 'StudentController', action: 'getAvailableGrades', policies: ['isAuthenticated'] },
+  'GET /api/students/filters/schools': { controller: 'StudentController', action: 'getAvailableSchools', policies: ['isAuthenticated'] },
+  'GET /api/students/:id': { controller: 'StudentController', action: 'findOne', policies: ['isAuthenticated'] },
+  'PUT /api/students/:id': { controller: 'StudentController', action: 'update', policies: ['isAuthenticated'] },
+  'DELETE /api/students/:id': { controller: 'StudentController', action: 'softDelete', policies: ['isAuthenticated'] },
+  'POST /api/students/:id/reset-password': { controller: 'StudentController', action: 'resetPassword', policies: ['isAuthenticated'] },
+  'GET /api/students/:studentId/learning-paths': { controller: 'StudentController', action: 'getLearningPaths', policies: ['isAuthenticated'] },
+  'POST /api/students/:studentId/learning-paths': { controller: 'StudentController', action: 'assignLearningPath', policies: ['isAuthenticated'] },
+  'DELETE /api/students/:studentId/learning-paths/:assignmentId': { controller: 'StudentController', action: 'removeLearningPath', policies: ['isAuthenticated'] },
+
   //  ╔═╗╦ ╦╔═╗╔═╗╔╦╗╦╔═╗╔╗╔  ╔╦╗╔═╗╔╗╔╔═╗╔═╗╔═╗╔╦╗╔═╗╔╗╔╔╦╗
   //  ║═╬╗║ ║║╣ ╚═╗ ║ ║║ ║║║║  ║║║╠═╣║║║╠═╣║ ╦║╣ ║║║║╣ ║║║ ║ 
   //  ╚═╝╚╚═╝╚═╝╚═╝ ╩ ╩╚═╝╝╚╝  ╩ ╩╩ ╩╝╚╝╩ ╩╚═╝╚═╝╩ ╩╚═╝╝╚╝ ╩ 
@@ -94,26 +105,61 @@ module.exports.routes = {
   //   ║ ║ ║╠═╝║║     ║║║╠═╣║║║╠═╣║ ╦║╣ ║║║║╣ ║║║ ║ 
   //   ╩ ╚═╝╩  ╩╚═╝  ╩ ╩╩ ╩╝╚╝╩ ╩╚═╝╚═╝╩ ╩╚═╝╝╚╝ ╩ 
 
-  // Topic listing and retrieval (protected - authenticated users)
-  'GET /api/topics': { controller: 'TopicController', action: 'list', policies: ['isAuthenticated'] },
-  'GET /api/topics/grade/:grade': { controller: 'TopicController', action: 'getByGrade', policies: ['isAuthenticated'] },
-  'GET /api/topics/:idOrSlug': { controller: 'TopicController', action: 'findOne', policies: ['isAuthenticated'] },
-  'GET /api/topics/:id/stats': { controller: 'TopicController', action: 'getStats', policies: ['isAuthenticated'] },
+  // Topic listing and retrieval (public with optional auth - admins see inactive items)
+  'GET /api/topics': { controller: 'TopicController', action: 'list', policies: ['optionalAuth'] },
+  'GET /api/topics/grade/:grade': { controller: 'TopicController', action: 'getByGrade', policies: ['optionalAuth'] },
+  
+  // Skill matrix retrieval (public with optional auth - admins see inactive items)
+  // NOTE: These must come BEFORE /api/topics/:idOrSlug to avoid route matching conflicts
+  'GET /api/topics/:id/skills': { controller: 'TopicController', action: 'getSkillMatrix', policies: ['optionalAuth'] },
+  'GET /api/topics/:id/skills/:grade': { controller: 'TopicController', action: 'getSkillMatrixByGrade', policies: ['optionalAuth'] },
+  'GET /api/topics/:id/skills/:grade/prerequisites': { controller: 'TopicController', action: 'getPrerequisites', policies: ['optionalAuth'] },
+  
+  'GET /api/topics/:id/stats': { controller: 'TopicController', action: 'getStats', policies: ['optionalAuth'] },
+  'GET /api/topics/:idOrSlug': { controller: 'TopicController', action: 'findOne', policies: ['optionalAuth'] },
 
   // Topic management (protected - admin only, TODO: add admin policy)
   'POST /api/topics': { controller: 'TopicController', action: 'create', policies: ['isAuthenticated'] },
   'PUT /api/topics/:id': { controller: 'TopicController', action: 'update', policies: ['isAuthenticated'] },
   'DELETE /api/topics/:id': { controller: 'TopicController', action: 'delete', policies: ['isAuthenticated'] },
 
-  // Skill matrix retrieval (protected - authenticated users)
-  'GET /api/topics/:id/skills': { controller: 'TopicController', action: 'getSkillMatrix', policies: ['isAuthenticated'] },
-  'GET /api/topics/:id/skills/:grade': { controller: 'TopicController', action: 'getSkillMatrixByGrade', policies: ['isAuthenticated'] },
-  'GET /api/topics/:id/skills/:grade/prerequisites': { controller: 'TopicController', action: 'getPrerequisites', policies: ['isAuthenticated'] },
-
   // Skill matrix management (protected - admin only, TODO: add admin policy)
   'POST /api/topics/:id/skills': { controller: 'TopicController', action: 'createSkillMatrix', policies: ['isAuthenticated'] },
   'PUT /api/topics/:id/skills/:grade': { controller: 'TopicController', action: 'updateSkillMatrix', policies: ['isAuthenticated'] },
   'DELETE /api/topics/:id/skills/:grade': { controller: 'TopicController', action: 'deleteSkillMatrix', policies: ['isAuthenticated'] },
+
+  //  ╔═╗╦ ╦╔╗   ╔╦╗╔═╗╔═╗╦╔═╗  ╔╦╗╔═╗╔╗╔╔═╗╔═╗╔═╗╔╦╗╔═╗╔╗╔╔╦╗
+  //  ╚═╗║ ║╠╩╗───║ ║ ║╠═╝║║     ║║║╠═╣║║║╠═╣║ ╦║╣ ║║║║╣ ║║║ ║ 
+  //  ╚═╝╚═╝╚═╝   ╩ ╚═╝╩  ╩╚═╝  ╩ ╩╩ ╩╝╚╝╩ ╩╚═╝╚═╝╩ ╩╚═╝╝╚╝ ╩ 
+
+  // Sub-topic listing and retrieval (public with optional auth - admins see inactive items)
+  'GET /api/sub-topics': { controller: 'SubTopicController', action: 'list', policies: ['optionalAuth'] },
+  'GET /api/topics/:topicId/sub-topics': { controller: 'SubTopicController', action: 'getByTopic', policies: ['optionalAuth'] },
+  'POST /api/sub-topics/by-slugs': { controller: 'SubTopicController', action: 'getBySlugs', policies: ['optionalAuth'] },
+  'GET /api/sub-topics/:idOrSlug': { controller: 'SubTopicController', action: 'findOne', policies: ['optionalAuth'] },
+  'GET /api/sub-topics/:id/prerequisites': { controller: 'SubTopicController', action: 'getPrerequisites', policies: ['optionalAuth'] },
+  
+  // Sub-topic management (protected - admin only, TODO: add admin policy)
+  'POST /api/sub-topics': { controller: 'SubTopicController', action: 'create', policies: ['isAuthenticated'] },
+  'PUT /api/sub-topics/:id': { controller: 'SubTopicController', action: 'update', policies: ['isAuthenticated'] },
+  'DELETE /api/sub-topics/:id': { controller: 'SubTopicController', action: 'delete', policies: ['isAuthenticated'] },
+
+  //  ╦  ╔═╗╔═╗╦═╗╔╗╔╦╔╗╔╔═╗  ╔═╗╔═╗╔╦╗╦ ╦
+  //  ║  ║╣ ╠═╣╠╦╝║║║║║║║║ ╦  ╠═╝╠═╣ ║ ╠═╣
+  //  ╩═╝╚═╝╩ ╩╩╚═╝╚╝╩╝╚╝╚═╝  ╩  ╩ ╩ ╩ ╩ ╩
+
+  // Learning path CRUD (protected - authenticated users, admin for write operations)
+  'GET /api/learning-path': { controller: 'LearningPathController', action: 'list', policies: ['isAuthenticated'] },
+  'GET /api/learning-path/default': { controller: 'LearningPathController', action: 'getDefaultPath', policies: ['isAuthenticated'] },
+  'GET /api/learning-path/:id': { controller: 'LearningPathController', action: 'findOne', policies: ['isAuthenticated'] },
+  'POST /api/learning-path/create': { controller: 'LearningPathController', action: 'createPath', policies: ['isAuthenticated'] },
+  'POST /api/learning-path/assign': { controller: 'LearningPathController', action: 'assignPath', policies: ['isAuthenticated'] },
+  'PUT /api/learning-path/:id': { controller: 'LearningPathController', action: 'update', policies: ['isAuthenticated'] },
+  'DELETE /api/learning-path/:id': { controller: 'LearningPathController', action: 'destroy', policies: ['isAuthenticated'] },
+
+  // Learning path topic management (protected - authenticated users)
+  'GET /api/learning-path/:pathId/topics': { controller: 'LearningPathController', action: 'getPathTopics', policies: ['isAuthenticated'] },
+  'PUT /api/learning-path/:pathId/topics/order': { controller: 'LearningPathController', action: 'updateTopicOrder', policies: ['isAuthenticated'] },
 
   //  ╔╦╗╔═╗╔═╗  ╔╦╗╔═╗╔╗╔╔═╗╔═╗╔═╗╔╦╗╔═╗╔╗╔╔╦╗
   //   ║ ╠═╣║ ╦  ║║║╠═╣║║║╠═╣║ ╦║╣ ║║║║╣ ║║║ ║ 
@@ -143,6 +189,7 @@ module.exports.routes = {
   // AI Curriculum generation endpoints (protected - admin only)
   // TODO: Add isAdmin policy once role system is implemented
   'POST /api/admin/curriculum/generate': { controller: 'admin/GenerateCurriculumController', action: 'generate', policies: ['isAuthenticated'] },
+  'POST /api/admin/curriculum/regenerate': { controller: 'admin/GenerateCurriculumController', action: 'regenerate', policies: ['isAuthenticated'] },
   'GET /api/admin/curriculum/status/:topicSlug': { controller: 'admin/GenerateCurriculumController', action: 'status', policies: ['isAuthenticated'] },
 
 };

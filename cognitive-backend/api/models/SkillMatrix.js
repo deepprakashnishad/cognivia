@@ -74,30 +74,26 @@ module.exports = {
 
     /**
      * Sub-topics/skills covered at this grade for this topic
-     * Array of skill objects with progression metadata
+     * Array of SubTopic slugs (references to SubTopic model)
+     * 
+     * MIGRATION NOTE:
+     * - Old format: Array of objects with {name, description, complexity, keywords}
+     * - New format: Array of strings (SubTopic slugs)
      * 
      * Example:
      * [
-     *   {
-     *     name: "Basic Algebra - Linear Equations",
-     *     description: "Solving simple linear equations with one variable",
-     *     prerequisite: null,
-     *     complexity: "basic",
-     *     keywords: ["linear equation", "variable", "solving"]
-     *   },
-     *   {
-     *     name: "Word Problems - Linear Equations",
-     *     description: "Translating real-world problems into linear equations",
-     *     prerequisite: "Basic Algebra - Linear Equations",
-     *     complexity: "intermediate",
-     *     keywords: ["word problem", "translation", "application"]
-     *   }
+     *   "basic-algebra-linear-equations",
+     *   "word-problems-linear-equations",
+     *   "quadratic-equations-introduction"
      * ]
+     * 
+     * To get full sub-topic details, query SubTopic model using these slugs.
      */
     subTopics: {
       type: 'json',
       columnType: 'array',
       defaultsTo: [],
+      columnName: 'sub_topics',
     },
 
     /**
@@ -265,24 +261,114 @@ module.exports = {
   //  ╚═╝ ╩ ╚═╝ ╩ ╚═╝╩ ╩  ╩ ╩╚═╝ ╩ ╩ ╩╚═╝═╩╝╚═╝
 
   /**
-   * Get skill matrix entries for a topic across all grades
+   * Populate subTopics with full SubTopic data
+   * Converts array of slugs to array of SubTopic objects
+   * 
+   * @param {Object|Array} skillMatrices - Single SkillMatrix or array of SkillMatrix entries
+   * @param {Boolean} includeInactive - Whether to include inactive SubTopics (default: false)
+   * @returns {Object|Array} - SkillMatrix(es) with populated subTopics
    */
-  getTopicProgression: async function(topicId) {
-    return await SkillMatrix.find({ 
+  populateSubTopics: async function(skillMatrices, includeInactive = false) {
+    // Handle null/undefined
+    if (!skillMatrices) {
+      return skillMatrices;
+    }
+
+    // Determine if single or multiple
+    const isArray = Array.isArray(skillMatrices);
+    const entries = isArray ? skillMatrices : [skillMatrices];
+
+    // If no entries, return early
+    if (entries.length === 0) {
+      return isArray ? [] : null;
+    }
+
+    // Collect all unique slugs from all entries
+    const allSlugs = new Set();
+    entries.forEach(entry => {
+      if (entry.subTopics && Array.isArray(entry.subTopics)) {
+        entry.subTopics.forEach(slug => {
+          // Only add string slugs (skip if already populated)
+          if (typeof slug === 'string') {
+            allSlugs.add(slug);
+          }
+        });
+      }
+    });
+
+    // If no slugs to populate, return original
+    if (allSlugs.size === 0) {
+      return skillMatrices;
+    }
+
+    // Fetch all SubTopics at once for efficiency
+    const query = { 
+      slug: Array.from(allSlugs),
+    };
+    
+    if (!includeInactive) {
+      query.isActive = true;
+    }
+
+    const subTopics = await SubTopic.find(query);
+
+    // Create a map for quick lookup: slug -> SubTopic object
+    const subTopicMap = new Map();
+    subTopics.forEach(st => {
+      subTopicMap.set(st.slug, st);
+    });
+
+    // Populate each entry's subTopics
+    const populated = entries.map(entry => {
+      // Skip if no subTopics or already populated
+      if (!entry.subTopics || !Array.isArray(entry.subTopics) || entry.subTopics.length === 0) {
+        return entry;
+      }
+
+      // Check if already populated (first item is an object)
+      if (typeof entry.subTopics[0] === 'object' && entry.subTopics[0] !== null) {
+        return entry; // Already populated
+      }
+
+      // Replace slugs with SubTopic objects, preserving order
+      const populatedSubTopics = entry.subTopics
+        .map(slug => subTopicMap.get(slug))
+        .filter(st => st !== undefined); // Remove any missing SubTopics
+
+      return {
+        ...entry,
+        subTopics: populatedSubTopics,
+      };
+    });
+
+    return isArray ? populated : populated[0];
+  },
+
+  /**
+   * Get skill matrix entries for a topic across all grades
+   * Returns entries with populated SubTopic data
+   */
+  getTopicProgression: async function(topicId, includeInactive = false) {
+    const entries = await SkillMatrix.find({ 
       topicId, 
       isActive: true 
-    }).sort('grade ASC');
+    }).sort('gradeOrder ASC');
+    
+    return await SkillMatrix.populateSubTopics(entries, includeInactive);
   },
 
   /**
    * Get skills for a specific topic and grade
+   * Returns entry with populated SubTopic data
    */
-  getSkillsForGrade: async function(topicId, grade) {
-    return await SkillMatrix.findOne({ 
+  getSkillsForGrade: async function(topicId, grade, includeInactive = false) {
+    const entry = await SkillMatrix.findOne({ 
       topicId, 
       grade, 
       isActive: true 
     });
+    
+    return await SkillMatrix.populateSubTopics(entry, includeInactive);
   },
 
   /**

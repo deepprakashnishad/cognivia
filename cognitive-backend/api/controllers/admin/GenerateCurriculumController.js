@@ -10,29 +10,20 @@
  * - JSON responses with summary data
  *
  * ROUTE CONFIGURATION:
- * POST /api/admin/curriculum/generate
+ * 
+ * 1. POST /api/admin/curriculum/generate
+ *    - Generate curriculum for a topic (new or all grades)
+ *    - Request body: { topicSlug, grades?, board?, regenerate? }
+ * 
+ * 2. POST /api/admin/curriculum/regenerate
+ *    - Regenerate curriculum for existing skill matrix
+ *    - Request body: { skillMatrixId }
+ * 
+ * 3. GET /api/admin/curriculum/status/:topicSlug
+ *    - Get generation status for a topic
+ *    - Query params: { board? }
+ *
  * Policies: isAuthenticated, isAdmin
- *
- * REQUEST BODY:
- * {
- *   topicSlug: string (required),
- *   board: string (optional - CBSE/ICSE/IB/STATE),
- *   regenerate: boolean (optional - overwrite approved)
- * }
- *
- * RESPONSE:
- * {
- *   success: true,
- *   message: string,
- *   summary: {
- *     topic: string,
- *     board: string,
- *     processed: number,
- *     skipped: number,
- *     failed: number,
- *     gradesProcessed: string[]
- *   }
- * }
  *
  * @description :: Admin controller for AI curriculum generation
  */
@@ -52,7 +43,7 @@ module.exports = {
   generate: async function(req, res) {
     try {
       // Extract and validate parameters
-      const { topicSlug, board, regenerate } = req.body;
+      const { topicSlug, board, regenerate=false, grades = [] } = req.body;
 
       if (!topicSlug) {
         return res.badRequest({
@@ -62,23 +53,24 @@ module.exports = {
       }
 
       // Validate board (if provided)
-      if (board) {
-        const VALID_BOARDS = ['CBSE', 'ICSE', 'IB', 'STATE'];
-        if (!VALID_BOARDS.includes(board)) {
-          return res.badRequest({
-            success: false,
-            message: `Invalid board: ${board}. Valid options: ${VALID_BOARDS.join(', ')}`,
-          });
-        }
-      }
+      // if (board) {
+      //   const VALID_BOARDS = ['CBSE', 'ICSE', 'IB', 'STATE'];
+      //   if (!VALID_BOARDS.includes(board)) {
+      //     return res.badRequest({
+      //       success: false,
+      //       message: `Invalid board: ${board}. Valid options: ${VALID_BOARDS.join(', ')}`,
+      //     });
+      //   }
+      // }
 
       sails.log.info(
-        `[GenerateCurriculumController] Starting generation for topic: ${topicSlug}, board: ${board || 'default'}`
+        `[GenerateCurriculumController] Starting generation for topic: ${topicSlug}, board: ${board || 'default'}, grades: ${grades.length > 0 ? grades.join(', ') : 'all'}`
       );
 
       // Delegate to service
       const summary = await sails.services.curriculumgenerationservice.generateForTopic({
         topicSlug,
+        grades: grades || [],
         board: board || null,
         regenerate: regenerate || false,
       });
@@ -211,6 +203,87 @@ module.exports = {
         success: false,
         message: 'Failed to retrieve generation status',
         error: process.env.NODE_ENV === 'development' ? error.message : undefined,
+      });
+    }
+  },
+
+  /**
+   * Regenerate curriculum for an existing skill matrix.
+   *
+   * POST /api/admin/curriculum/regenerate
+   *
+   * @param {Object} req - Express request
+   * @param {Object} res - Express response
+   */
+  regenerate: async function(req, res) {
+    try {
+      const { skillMatrixId } = req.body;
+
+      if (!skillMatrixId) {
+        return res.badRequest({
+          success: false,
+          message: 'skillMatrixId is required',
+        });
+      }
+
+      sails.log.info(
+        `[GenerateCurriculumController] Starting regeneration for skill matrix: ${skillMatrixId}`
+      );
+
+      // Delegate to service
+      const result = await sails.services.curriculumgenerationservice.regenerateSkillMatrix({
+        skillMatrixId,
+      });
+
+      console.log('Regeneration result:', result);
+
+      // Check if regeneration was successful
+      if (!result.success) {
+        return res.badRequest({
+          success: false,
+          message: result.message || 'Topic not applicable for this grade',
+          reason: result.reason,
+        });
+      }
+
+      // Success response
+      return res.ok({
+        success: true,
+        message: `Curriculum regenerated successfully for grade ${result.gradeCode}`,
+        data: {
+          skillMatrixId: result.skillMatrixId,
+          gradeCode: result.gradeCode,
+          subTopicsCreated: result.subTopicsCreated,
+          updated: result.updated,
+        },
+      });
+
+    } catch (error) {
+      sails.log.error('[GenerateCurriculumController] Regeneration failed:', error);
+
+      // Handle validation errors
+      if (error.code === 'VALIDATION_ERROR') {
+        return res.badRequest({
+          success: false,
+          message: 'Cannot regenerate curriculum due to validation errors',
+          error: error.message,
+          note: 'AI call was prevented due to missing or invalid required data',
+        });
+      }
+
+      // Handle not found errors
+      if (error.message && (error.message.includes('not found') || error.message.includes('Not found'))) {
+        return res.notFound({
+          success: false,
+          message: error.message,
+        });
+      }
+
+      // Generic server error
+      return res.serverError({
+        success: false,
+        message: error.message || 'Curriculum regeneration failed',
+        details: process.env.NODE_ENV === 'development' ? error.stack : undefined,
       });
     }
   },

@@ -86,6 +86,18 @@ module.exports = {
     },
 
     /**
+     * Applicable grades for this topic
+     * Array of grade codes indicating which grades can work on this topic
+     * Examples: ['GRADE_6', 'GRADE_7', 'UNDERGRAD_YEAR_1']
+     * If empty, topic is applicable to all grades
+     */
+    grades: {
+      type: 'json',
+      columnType: 'array',
+      defaultsTo: [],
+    },
+
+    /**
      * Is this topic currently active?
      * Inactive topics are not used for new scenario generation
      */

@@ -17,7 +17,7 @@ module.exports.policies = {
   *                                                                          *
   ***************************************************************************/
 
-  // '*': true,
+  // '*': 'isAuthenticated', // Commented out to allow controller-level control
 
   // Student Controller - All actions require authentication
   StudentController: {
@@ -34,6 +34,23 @@ module.exports.policies = {
     '*': 'isAuthenticated',
     listQuestions: true,
     getQuestion: true,
+  },
+
+  // Topic Controller - Use optionalAuth for GET endpoints, isAuthenticated for write operations
+  TopicController: {
+    list: 'optionalAuth',
+    getByGrade: 'optionalAuth',
+    findOne: 'optionalAuth',
+    getStats: 'optionalAuth',
+    getSkillMatrix: 'optionalAuth',
+    getSkillMatrixByGrade: 'optionalAuth',
+    getPrerequisites: 'optionalAuth',
+    create: 'isAuthenticated',
+    update: 'isAuthenticated',
+    delete: 'isAuthenticated',
+    createSkillMatrix: 'isAuthenticated',
+    updateSkillMatrix: 'isAuthenticated',
+    deleteSkillMatrix: 'isAuthenticated',
   },
 
 };
