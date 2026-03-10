@@ -499,6 +499,342 @@ module.exports = {
     }
   },
 
+  /**
+   * Generate a question using AI (Simplified - No Student Context)
+   *
+   * POST /api/question/generate-simple
+   *
+   * AUTHORIZATION: All authenticated users
+   *
+   * DESCRIPTION:
+   * Simplified question generation that doesn't require student profile or skill tracking.
+   * Useful for educators/admins generating questions or testing question generation.
+   * Grade and expertise must always be provided.
+   *
+   * REQUEST BODY:
+   * {
+   *   topics: ['fractions', 'decimals'],          // REQUIRED
+   *   domain: 'Mathematics',                       // REQUIRED
+   *   grade: 'GRADE_6',                           // REQUIRED (grade code)
+   *   expertise: 'Intermediate',                   // REQUIRED (Novice|Beginner|Intermediate|Advanced|Expert)
+   *   questionType: 'multiple-choice',             // REQUIRED
+   *   assessmentType: 'traditional',               // REQUIRED
+   *   language: 'en',                              // Optional
+   *   topicContext: {},                            // Optional
+   *   cohortContext: {},                           // Optional
+   *   assessmentContext: {}                        // Optional
+   * }
+   *
+   * RESPONSE:
+   * {
+   *   message: 'Question generated successfully',
+   *   question: { ... }
+   * }
+   */
+  generateQuestionSimple: async function (req, res) {
+    try {
+      // Check if user is authenticated
+      if (!req.user || !req.user.id) {
+        return res.status(401).json({
+          error: 'Authentication required',
+          message: 'You must be logged in to generate questions',
+        });
+      }
+
+      const userId = req.user.id;
+      const userRole = req.user.role;
+
+      // Extract and validate parameters
+      let {
+        topics,
+        topicId,
+        subTopic,
+        subTopics,
+        skills,
+        domain,
+        grade,
+        expertise,
+        questionType,
+        assessmentType,
+        assessmentMode,
+        language = 'en',
+        temperature,
+        topicContext,
+        cohortContext,
+        scenarioArchetypeId,
+        assessmentContext,
+      } = req.body;
+
+      const questionTypeEnum = Question?.attributes?.type?.validations?.isIn || [];
+      const assessmentTypeEnum = Assessment?.attributes?.assessmentType?.validations?.isIn || [];
+      const assessmentModeEnum = Assessment?.attributes?.mode?.validations?.isIn || [];
+      const defaultAssessmentType = Assessment?.attributes?.assessmentType?.defaultsTo
+        || assessmentTypeEnum[0]
+        || 'hybrid';
+      const defaultAssessmentMode = assessmentModeEnum.includes('practice')
+        ? 'practice'
+        : (assessmentModeEnum[0] || 'practice');
+      if (!assessmentType) {
+        assessmentType = defaultAssessmentType;
+      }
+      if (!assessmentMode) {
+        assessmentMode = defaultAssessmentMode;
+      }
+      const preferredQuestionTypes = ['multiple-choice', 'short-answer', 'scenario'];
+
+      const normalizedSubTopics = Array.isArray(subTopics)
+        ? subTopics.filter(Boolean)
+        : subTopic
+          ? [subTopic]
+          : [];
+
+      const normalizedTopics = [
+        ...(Array.isArray(topics) ? topics.filter(Boolean) : []),
+        ...(topicId ? [topicId] : []),
+        ...normalizedSubTopics,
+      ];
+
+      if (normalizedTopics.length > 0) {
+        topics = Array.from(new Set(normalizedTopics));
+      }
+
+      const primaryTopicRef = topicId || (normalizedTopics.length > 0 ? normalizedTopics[0] : null);
+      let resolvedTopic = null;
+
+      if (primaryTopicRef) {
+        resolvedTopic = await Topic.findOne({ id: primaryTopicRef });
+
+        if (!resolvedTopic) {
+          resolvedTopic = await Topic.findOne({ slug: primaryTopicRef })
+            || await Topic.findOne({ name: primaryTopicRef });
+        }
+      }
+
+      if (!domain && resolvedTopic && Array.isArray(resolvedTopic.domain) && resolvedTopic.domain.length > 0) {
+        domain = resolvedTopic.domain[0];
+      }
+
+      if (!questionType) {
+        const preferredPool = preferredQuestionTypes.filter((type) => questionTypeEnum.includes(type));
+        const fallbackPool = questionTypeEnum.length > 0 ? questionTypeEnum : preferredQuestionTypes;
+        const selectionPool = preferredPool.length > 0 ? preferredPool : fallbackPool;
+        questionType = selectionPool[Math.floor(Math.random() * selectionPool.length)];
+      }
+
+      // Validate required fields
+      if (!topics || !Array.isArray(topics) || topics.length === 0) {
+        return res.status(400).json({
+          error: 'Validation failed',
+          message: 'topics is required and must be a non-empty array',
+        });
+      }
+
+      if (!domain) {
+        return res.status(400).json({
+          error: 'Validation failed',
+          message: 'domain is required',
+        });
+      }
+
+      if (!assessmentTypeEnum.includes(assessmentType)) {
+        return res.status(400).json({
+          error: 'Validation failed',
+          message: `assessmentType must be one of: ${assessmentTypeEnum.join(', ')}`,
+        });
+      }
+
+      if (assessmentModeEnum.length > 0 && !assessmentModeEnum.includes(assessmentMode)) {
+        return res.status(400).json({
+          error: 'Validation failed',
+          message: `assessmentMode must be one of: ${assessmentModeEnum.join(', ')}`,
+        });
+      }
+
+      if (questionTypeEnum.length > 0 && !questionTypeEnum.includes(questionType)) {
+        return res.status(400).json({
+          error: 'Validation failed',
+          message: `questionType must be one of: ${questionTypeEnum.join(', ')}`,
+        });
+      }
+
+      // REQUIRED: Grade code (e.g. 'GRADE_6', 'UNDERGRAD_YEAR_1')
+      const validGradeCodes = Grading.GRADES.map(g => g.code);
+      if (!grade || !validGradeCodes.includes(grade)) {
+        return res.status(400).json({
+          error: 'Validation failed',
+          message: `grade is required and must be a valid grade code (e.g. 'GRADE_6', 'UNDERGRAD_YEAR_1'). Valid values: ${validGradeCodes.join(', ')}`,
+        });
+      }
+
+      // REQUIRED: Expertise (Novice, Beginner, Intermediate, Advanced, Expert)
+      if (!expertise) {
+        return res.status(400).json({
+          error: 'Validation failed',
+          message: 'expertise is required (Novice, Beginner, Intermediate, Advanced, Expert)',
+        });
+      }
+
+      // Validate and normalize expertise value
+      const validExpertise = Grading.PROFICIENCIES;
+      const normalizedExpertise = expertise.charAt(0).toUpperCase() + expertise.slice(1).toLowerCase();
+      
+      if (!validExpertise.includes(normalizedExpertise)) {
+        return res.status(400).json({
+          error: 'Validation failed',
+          message: `expertise must be one of: ${validExpertise.join(', ')}`,
+        });
+      }
+
+      // Convert grade + expertise to difficulty score (1-60)
+      let difficultyLevel;
+      try {
+        difficultyLevel = Grading.getDifficultyScore(grade, normalizedExpertise);
+        expertise = normalizedExpertise; // Use normalized version
+        
+        sails.log.info(`Simple generation by ${userRole} ${userId}: Converted grade=${grade}, expertise=${expertise} to difficulty=${difficultyLevel}`);
+      } catch (error) {
+        return res.status(400).json({
+          error: 'Validation failed',
+          message: error.message,
+        });
+      }
+
+      // Build topic context if not provided
+      if (!topicContext || Object.keys(topicContext).length === 0) {
+        topicContext = {
+          topicId: resolvedTopic ? resolvedTopic.id : topicId || null,
+          topicName: resolvedTopic ? resolvedTopic.name : null,
+          description: resolvedTopic ? resolvedTopic.description : null,
+          domain: resolvedTopic ? resolvedTopic.domain : null,
+          gradeRange: resolvedTopic ? resolvedTopic.gradeRange : null,
+          difficultyRange: resolvedTopic ? resolvedTopic.difficultyRange : null,
+          subTopics: normalizedSubTopics.length > 0 ? normalizedSubTopics : undefined,
+          relatedTopics: resolvedTopic ? resolvedTopic.relatedTopics : undefined,
+          prerequisites: resolvedTopic ? resolvedTopic.prerequisites : undefined,
+          tags: resolvedTopic ? resolvedTopic.tags : undefined,
+        };
+      }
+
+      // Build student context (simplified - no actual student data)
+      const gradeDetail = Grading.getGradeByCode(grade);
+      const studentContext = {
+        studentId: userId,
+        gradeCode: gradeDetail.code,
+        gradeOrder: gradeDetail.order,
+        expertiseLevel: normalizedExpertise,
+        proficiencyLabel: normalizedExpertise,
+      };
+
+      // Build cohort context
+      if (!cohortContext || Object.keys(cohortContext).length === 0) {
+        const ScenarioArchetypes = require('../../config/scenario_archetypes');
+        const resolvedBias = scenarioArchetypeId
+          ? ScenarioArchetypes.resolveScenarioBias(scenarioArchetypeId, difficultyLevel)
+          : ScenarioArchetypes.resolveScenarioBias(difficultyLevel);
+
+        cohortContext = {
+          scenarioArchetypeId: scenarioArchetypeId || resolvedBias?.archetypeId || null,
+          scenarioBias: scenarioArchetypeId ? resolvedBias : resolvedBias?.scenarioBias,
+        };
+      }
+
+      // Build assessment context
+      assessmentContext = {
+        ...(assessmentContext || {}),
+        assessmentMode: assessmentContext?.assessmentMode || assessmentMode || sails.config.custom.assessmentMode || 'practice',
+        requestedAssessmentType: assessmentType,
+        questionTypeSelection: req.body.questionType ? 'explicit' : 'auto',
+        preferredQuestionTypes,
+        allowedQuestionTypes: questionTypeEnum,
+      };
+
+      // Set metadata based on user role
+      let questionMetadata = {
+        generationType: 'ai',
+        generatedBy: userRole,
+        generationMode: 'simple', // Indicates this was generated without student context
+      };
+
+      // Generate question using AI
+      const resolvedTopicId = resolvedTopic ? resolvedTopic.id : (topicId || (normalizedTopics.length > 0 ? normalizedTopics[0] : null));
+      const secondaryTopicIds = topics.filter(t => t !== resolvedTopicId && !normalizedSubTopics.includes(t));
+
+      const question = await ProblemGenerationService.generateProblem({
+        topics,
+        topicId: resolvedTopicId,
+        secondaryTopicIds,
+        subTopics: normalizedSubTopics,
+        domain,
+        difficultyLevel,
+        questionType,
+        assessmentType: assessmentType,
+        createdBy: userId,
+        language,
+        temperature,
+        studentContext,
+        topicContext,
+        cohortContext,
+        assessmentContext,
+        autoSave: false, // We'll save manually with role-based settings
+      });
+
+      // Get configuration for AI-generated questions
+      const config = sails.config.custom.questionManagement;
+      const autoApprove = config.autoApproveAIQuestions;
+      const roleDefaults = config.aiGenerationDefaults[userRole] || config.aiGenerationDefaults.student;
+
+      // Apply role-based defaults from config
+      let questionData = {
+        ...question,
+        createdBy: userId,
+        grade: grade, // Set the grade
+        metadata: {
+          ...question.metadata,
+          ...questionMetadata,
+          autoApproved: autoApprove,
+        },
+      };
+
+      // Apply status and visibility from config
+      if (autoApprove) {
+        questionData.status = roleDefaults.status;
+        questionData.visibility = roleDefaults.visibility;
+        questionData.source = `AI Generated (Simple) by ${userRole === 'admin' ? 'Admin' : userRole === 'educator' ? 'Educator' : 'Student'}`;
+      } else {
+        // If auto-approve is disabled, all AI questions start as draft
+        questionData.status = 'draft';
+        questionData.visibility = 'private';
+        questionData.source = 'AI Generated (Simple - Pending Review)';
+      }
+
+      // Save to database
+      const savedQuestion = await Question.create(questionData).fetch();
+
+      return res.status(201).json({
+        message: autoApprove 
+          ? 'Question generated successfully'
+          : 'Question generated and pending review',
+        question: savedQuestion,
+      });
+
+    } catch (error) {
+      sails.log.error('Error in QuestionController.generateQuestionSimple:', error);
+
+      if (error.name === 'ValidationError') {
+        return res.status(400).json({
+          error: 'Validation failed',
+          message: error.message,
+          details: error.details,
+        });
+      }
+
+      return res.status(500).json({
+        error: 'Question generation failed',
+        message: 'An error occurred while generating the question',
+      });
+    }
+  },
+
   // ========================================================================
   // MANUAL CREATION (Educators, Admins)
   // ========================================================================

@@ -81,6 +81,7 @@ module.exports.routes = {
 
   // Question generation (protected - all authenticated users)
   'POST /api/question/generate': { controller: 'QuestionController', action: 'generateQuestion', policies: ['isAuthenticated'] },
+  'POST /api/question/generate-simple': { controller: 'QuestionController', action: 'generateQuestionSimple', policies: ['isAuthenticated'] },
 
   // Question manual creation (protected - educators and admins only)
   'POST /api/question/create': { controller: 'QuestionController', action: 'createQuestion', policies: ['isAuthenticated'] },

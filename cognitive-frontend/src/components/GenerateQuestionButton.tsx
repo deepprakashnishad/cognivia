@@ -1,5 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import TagAutocomplete, { type Tag } from './TagAutocomplete';
+import TopicAutocomplete from './TopicAutocomplete';
+import { getUserRole } from '../services/authService';
+import { fetchSubTopicsByTopic } from '../services/subTopicService';
+import type { Topic } from '../types/learningPath.types';
+import type { SubTopic } from '../types/subtopic.types';
 
 export interface GenerateQuestionButtonProps {
   topicId?: string | null;
@@ -22,13 +27,30 @@ const GenerateQuestionButton: React.FC<GenerateQuestionButtonProps> = ({
   const [selectedSkills, setSelectedSkills] = useState<Tag[]>([]);
   const [selectedDomains, setSelectedDomains] = useState<Tag[]>([]);
   const [selectedExpertise, setSelectedExpertise] = useState<string>('');
+  const [selectedGrade, setSelectedGrade] = useState<string>('');
+  const [selectedQuestionType, setSelectedQuestionType] = useState<string>('');
+  const [selectedAssessmentType, setSelectedAssessmentType] = useState<string>('traditional');
+  const [selectedTopic, setSelectedTopic] = useState<Topic | null>(null);
+  const [selectedSubTopics, setSelectedSubTopics] = useState<SubTopic[]>([]);
   const [generating, setGenerating] = useState(false);
+  const [userRole, setUserRole] = useState<'student' | 'educator' | 'admin' | null>(null);
+
+  // Get user role on mount
+  useEffect(() => {
+    const role = getUserRole();
+    setUserRole(role);
+  }, []);
 
   const handleOpenModal = () => {
     setShowModal(true);
     setSelectedSkills([]);
     setSelectedDomains([]);
     setSelectedExpertise('');
+    setSelectedGrade(grade || '');
+    setSelectedQuestionType('');
+    setSelectedAssessmentType('traditional');
+    setSelectedTopic(null);
+    setSelectedSubTopics([]);
   };
 
   const handleCloseModal = () => {
@@ -36,6 +58,11 @@ const GenerateQuestionButton: React.FC<GenerateQuestionButtonProps> = ({
     setSelectedSkills([]);
     setSelectedDomains([]);
     setSelectedExpertise('');
+    setSelectedGrade('');
+    setSelectedQuestionType('');
+    setSelectedAssessmentType('traditional');
+    setSelectedTopic(null);
+    setSelectedSubTopics([]);
   };
 
   const handleGenerate = async () => {
@@ -43,26 +70,60 @@ const GenerateQuestionButton: React.FC<GenerateQuestionButtonProps> = ({
       return;
     }
 
+    // Admin validation: require grade, expertise, and assessment type
+    if (userRole === 'admin') {
+      if (!selectedGrade || !selectedExpertise) {
+        alert('Grade and expertise are required for admin question generation.');
+        return;
+      }
+    }
+
     setGenerating(true);
     try {
       // Generate question via API
       const api = (await import('../services/api')).default;
-      const topics = [
-        ...(topicId ? [topicId] : []),
-        ...(subTopic ? [subTopic] : []),
+
+      let response;
+      
+      // Use selected topic/subtopics or fallback to props
+      const finalTopicId = selectedTopic?.id || topicId;
+      const finalSubTopics = selectedSubTopics.length > 0 
+        ? selectedSubTopics.map(st => st.slug || st.id)
+        : (subTopic ? [subTopic] : undefined);
+      const finalTopics = [
+        ...(finalTopicId ? [finalTopicId] : []),
+        ...(finalSubTopics || []),
       ];
-      const response = await api.post('/api/question/generate', {
-        topics: topics.length > 0 ? topics : selectedSkills.map(s => s.name),
-        topicId,
-        subTopics: subTopic ? [subTopic] : undefined,
-        grade: grade || undefined,
-        subTopic,
-        domain: selectedDomains[0]?.name,
-        expertise: selectedExpertise || undefined,
-        assessmentType: 'hybrid',
-        assessmentMode: 'practice',
-        skills: selectedSkills.map(s => s.name),
-      });
+
+      if (userRole === 'admin') {
+        // Admin: Use generate-simple endpoint with all required fields
+        response = await api.post('/api/question/generate-simple', {
+          topics: finalTopics.length > 0 ? finalTopics : selectedSkills.map(s => s.name),
+          topicId: finalTopicId,
+          subTopics: finalSubTopics,
+          domain: selectedDomains[0]?.name || 'General',
+          grade: selectedGrade,
+          expertise: selectedExpertise,
+          questionType: selectedQuestionType || undefined,
+          assessmentType: selectedAssessmentType || 'traditional',
+          assessmentMode: 'practice',
+          skills: selectedSkills.map(s => s.name),
+        });
+      } else {
+        // Student/Educator: Use original generate endpoint
+        response = await api.post('/api/question/generate', {
+          topics: finalTopics.length > 0 ? finalTopics : selectedSkills.map(s => s.name),
+          topicId: finalTopicId,
+          subTopics: finalSubTopics,
+          grade: selectedGrade || grade || undefined,
+          subTopic,
+          domain: selectedDomains[0]?.name,
+          expertise: selectedExpertise || undefined,
+          assessmentType: 'hybrid',
+          assessmentMode: 'practice',
+          skills: selectedSkills.map(s => s.name),
+        });
+      }
 
       // Call the onGenerate callback with the response
       if (onGenerate) {
@@ -111,6 +172,17 @@ const GenerateQuestionButton: React.FC<GenerateQuestionButtonProps> = ({
             onSelectedDomainsChange={setSelectedDomains}
             selectedExpertise={selectedExpertise}
             onSelectedExpertiseChange={setSelectedExpertise}
+            selectedGrade={selectedGrade}
+            onSelectedGradeChange={setSelectedGrade}
+            selectedQuestionType={selectedQuestionType}
+            onSelectedQuestionTypeChange={setSelectedQuestionType}
+            selectedAssessmentType={selectedAssessmentType}
+            onSelectedAssessmentTypeChange={setSelectedAssessmentType}
+            selectedTopic={selectedTopic}
+            onSelectedTopicChange={setSelectedTopic}
+            selectedSubTopics={selectedSubTopics}
+            onSelectedSubTopicsChange={setSelectedSubTopics}
+            userRole={userRole}
             onGenerate={handleGenerate}
             onClose={handleCloseModal}
             generating={generating}
@@ -142,6 +214,17 @@ const GenerateQuestionButton: React.FC<GenerateQuestionButtonProps> = ({
           onSelectedDomainsChange={setSelectedDomains}
           selectedExpertise={selectedExpertise}
           onSelectedExpertiseChange={setSelectedExpertise}
+          selectedGrade={selectedGrade}
+          onSelectedGradeChange={setSelectedGrade}
+          selectedQuestionType={selectedQuestionType}
+          onSelectedQuestionTypeChange={setSelectedQuestionType}
+          selectedAssessmentType={selectedAssessmentType}
+          onSelectedAssessmentTypeChange={setSelectedAssessmentType}
+          selectedTopic={selectedTopic}
+          onSelectedTopicChange={setSelectedTopic}
+          selectedSubTopics={selectedSubTopics}
+          onSelectedSubTopicsChange={setSelectedSubTopics}
+          userRole={userRole}
           onGenerate={handleGenerate}
           onClose={handleCloseModal}
           generating={generating}
@@ -162,25 +245,134 @@ interface GenerateQuestionModalProps {
   onSelectedDomainsChange: (domains: Tag[]) => void;
   selectedExpertise: string;
   onSelectedExpertiseChange: (expertise: string) => void;
+  selectedGrade: string;
+  onSelectedGradeChange: (grade: string) => void;
+  selectedQuestionType: string;
+  onSelectedQuestionTypeChange: (type: string) => void;
+  selectedAssessmentType: string;
+  onSelectedAssessmentTypeChange: (type: string) => void;
+  selectedTopic: Topic | null;
+  onSelectedTopicChange: (topic: Topic | null) => void;
+  selectedSubTopics: SubTopic[];
+  onSelectedSubTopicsChange: (subTopics: SubTopic[]) => void;
+  userRole: 'student' | 'educator' | 'admin' | null;
   onGenerate: () => void;
   onClose: () => void;
   generating: boolean;
 }
 
 const GenerateQuestionModal: React.FC<GenerateQuestionModalProps> = ({
-  topicId,
-  grade,
-  subTopic,
+  topicId: _topicId,
+  grade: _grade,
+  subTopic: _subTopic,
   selectedSkills,
   onSelectedSkillsChange,
   selectedDomains,
   onSelectedDomainsChange,
   selectedExpertise,
   onSelectedExpertiseChange,
+  selectedGrade,
+  onSelectedGradeChange,
+  selectedQuestionType,
+  onSelectedQuestionTypeChange,
+  selectedAssessmentType,
+  onSelectedAssessmentTypeChange,
+  selectedTopic,
+  onSelectedTopicChange,
+  selectedSubTopics,
+  onSelectedSubTopicsChange,
+  userRole,
   onGenerate,
   onClose,
   generating,
 }) => {
+  const isAdmin = userRole === 'admin';
+  const [availableSubTopics, setAvailableSubTopics] = useState<SubTopic[]>([]);
+  const [loadingSubTopics, setLoadingSubTopics] = useState(false);
+
+  // Load subtopics when topic changes
+  useEffect(() => {
+    if (selectedTopic) {
+      loadSubTopics(selectedTopic.id);
+    } else {
+      setAvailableSubTopics([]);
+      onSelectedSubTopicsChange([]);
+    }
+  }, [selectedTopic]);
+
+  const loadSubTopics = async (topicId: string) => {
+    setLoadingSubTopics(true);
+    try {
+      const data = await fetchSubTopicsByTopic(topicId, { isActive: true });
+      setAvailableSubTopics(data);
+    } catch (error) {
+      console.error('Failed to load subtopics:', error);
+      setAvailableSubTopics([]);
+    } finally {
+      setLoadingSubTopics(false);
+    }
+  };
+
+  const handleToggleSubTopic = (subTopic: SubTopic) => {
+    const isSelected = selectedSubTopics.some(st => st.id === subTopic.id);
+    if (isSelected) {
+      onSelectedSubTopicsChange(selectedSubTopics.filter(st => st.id !== subTopic.id));
+    } else {
+      onSelectedSubTopicsChange([...selectedSubTopics, subTopic]);
+    }
+  };
+
+  const getComplexityBadge = (complexity: string) => {
+    const styles: Record<string, string> = {
+      basic: 'bg-green-100 text-green-700',
+      intermediate: 'bg-yellow-100 text-yellow-700',
+      advanced: 'bg-orange-100 text-orange-700',
+      expert: 'bg-red-100 text-red-700',
+    };
+    return styles[complexity] || 'bg-gray-100 text-gray-700';
+  };
+
+  // Grade options (simplified list for UI)
+  const gradeOptions = [
+    { code: 'GRADE_1', label: 'Grade 1' },
+    { code: 'GRADE_2', label: 'Grade 2' },
+    { code: 'GRADE_3', label: 'Grade 3' },
+    { code: 'GRADE_4', label: 'Grade 4' },
+    { code: 'GRADE_5', label: 'Grade 5' },
+    { code: 'GRADE_6', label: 'Grade 6' },
+    { code: 'GRADE_7', label: 'Grade 7' },
+    { code: 'GRADE_8', label: 'Grade 8' },
+    { code: 'GRADE_9', label: 'Grade 9' },
+    { code: 'GRADE_10', label: 'Grade 10' },
+    { code: 'GRADE_11', label: 'Grade 11' },
+    { code: 'GRADE_12', label: 'Grade 12' },
+    { code: 'UNDERGRAD_YEAR_1', label: 'Undergraduate Year 1' },
+    { code: 'UNDERGRAD_YEAR_2', label: 'Undergraduate Year 2' },
+    { code: 'UNDERGRAD_YEAR_3', label: 'Undergraduate Year 3' },
+    { code: 'UNDERGRAD_YEAR_4', label: 'Undergraduate Year 4' },
+    { code: 'POSTGRAD_YEAR_1', label: 'Postgraduate Year 1' },
+    { code: 'POSTGRAD_YEAR_2', label: 'Postgraduate Year 2' },
+  ];
+
+  const questionTypes = [
+    { value: 'multiple-choice', label: 'Multiple Choice' },
+    { value: 'multiple-select', label: 'Multiple Select' },
+    { value: 'true-false', label: 'True/False' },
+    { value: 'short-answer', label: 'Short Answer' },
+    { value: 'essay', label: 'Essay' },
+    { value: 'numeric', label: 'Numeric' },
+    { value: 'fill-blank', label: 'Fill in the Blank' },
+    { value: 'matching', label: 'Matching' },
+    { value: 'ordering', label: 'Ordering' },
+    { value: 'code', label: 'Code' },
+    { value: 'scenario', label: 'Scenario' },
+  ];
+
+  const assessmentTypes = [
+    { value: 'traditional', label: 'Traditional' },
+    { value: 'thinking-profiling', label: 'Thinking Profiling' },
+    { value: 'hybrid', label: 'Hybrid' },
+  ];
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-blue-500/10 backdrop-blur-sm">
       <div className="bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
@@ -205,22 +397,107 @@ const GenerateQuestionModal: React.FC<GenerateQuestionModalProps> = ({
 
         {/* Body */}
         <div className="p-6 space-y-6">
-          {/* Context Info */}
-          {(topicId || grade || subTopic) && (
-            <div className="bg-gray-50 dark:bg-gray-700 rounded-lg p-4">
-              <h3 className="text-sm font-semibold text-secondary mb-2">Question Context</h3>
-              <div className="flex flex-wrap gap-2">
-                {subTopic && (
-                  <span className="px-3 py-1 rounded-full bg-purple-100 dark:bg-purple-900/20 text-purple-600 dark:text-purple-400 text-sm">
-                    {subTopic}
-                  </span>
-                )}
-                {grade && (
-                  <span className="px-3 py-1 rounded-full bg-blue-100 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400 text-sm">
-                    Grade {grade}
-                  </span>
-                )}
-              </div>
+          {/* Topic Selection */}
+          <div>
+            <label className="block text-sm font-semibold text-primary mb-2">
+              Topic
+            </label>
+            <p className="text-xs text-secondary mb-3">
+              Search and select a topic to generate questions for (optional)
+            </p>
+            <TopicAutocomplete
+              value={selectedTopic}
+              onChange={onSelectedTopicChange}
+              placeholder="Type to search topics (e.g., Algebra, Data Structures)..."
+            />
+          </div>
+
+          {/* SubTopic Selection */}
+          {selectedTopic && (
+            <div>
+              <label className="block text-sm font-semibold text-primary mb-2">
+                Related Sub-Topics
+              </label>
+              <p className="text-xs text-secondary mb-3">
+                Select specific sub-topics to focus on (optional)
+              </p>
+              {loadingSubTopics ? (
+                <div className="flex items-center justify-center py-8">
+                  <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+                </div>
+              ) : availableSubTopics.length === 0 ? (
+                <div className="text-sm text-secondary py-4 text-center">
+                  No sub-topics available for this topic
+                </div>
+              ) : (
+                <div className="border border-border rounded-lg max-h-60 overflow-y-auto">
+                  {availableSubTopics.map((subTopic) => {
+                    const isSelected = selectedSubTopics.some(st => st.id === subTopic.id);
+                    return (
+                      <div
+                        key={subTopic.id}
+                        onClick={() => handleToggleSubTopic(subTopic)}
+                        className={`p-3 border-b border-border last:border-b-0 cursor-pointer transition-colors ${
+                          isSelected
+                            ? 'bg-blue-50 dark:bg-blue-900/20'
+                            : 'hover:bg-gray-50 dark:hover:bg-gray-700'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => {}} // Handled by parent div
+                            className="w-4 h-4 text-primary border-border rounded focus:ring-2 focus:ring-primary/40"
+                          />
+                          <div className="flex-1">
+                            <div className="font-medium text-sm text-primary">
+                              {subTopic.name}
+                            </div>
+                            {subTopic.description && (
+                              <div className="text-xs text-secondary mt-1">
+                                {subTopic.description}
+                              </div>
+                            )}
+                          </div>
+                          <span className={`px-2 py-1 text-xs rounded ${getComplexityBadge(subTopic.complexity)}`}>
+                            {subTopic.complexity}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              {selectedSubTopics.length > 0 && (
+                <div className="mt-2 text-xs text-secondary">
+                  {selectedSubTopics.length} sub-topic(s) selected
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Admin: Grade Selection */}
+          {isAdmin && (
+            <div>
+              <label className="block text-sm font-semibold text-primary mb-2">
+                Grade Level <span className="text-red-500">*</span>
+              </label>
+              <p className="text-xs text-secondary mb-3">
+                Select the target grade level for this question
+              </p>
+              <select
+                className="w-full rounded-md border border-border bg-white dark:bg-gray-800 px-3 py-2 text-sm text-primary focus:outline-none focus:ring-2 focus:ring-primary/40"
+                value={selectedGrade}
+                onChange={(e) => onSelectedGradeChange(e.target.value)}
+              >
+                <option value="">Select grade...</option>
+                {gradeOptions.map((g) => (
+                  <option key={g.code} value={g.code}>
+                    {g.label}
+                  </option>
+                ))}
+              </select>
             </div>
           )}
 
@@ -244,7 +521,7 @@ const GenerateQuestionModal: React.FC<GenerateQuestionModalProps> = ({
           {/* Domain Selection */}
           <div>
             <label className="block text-sm font-semibold text-primary mb-2">
-              Domain
+              Domain {isAdmin && <span className="text-red-500">*</span>}
             </label>
             <p className="text-xs text-secondary mb-3">
               Add a subject domain to help the generator focus (e.g., Math, CS, General)
@@ -261,7 +538,7 @@ const GenerateQuestionModal: React.FC<GenerateQuestionModalProps> = ({
           {/* Difficulty Selection */}
           <div>
             <label className="block text-sm font-semibold text-primary mb-2">
-              Difficulty Level
+              Difficulty Level {isAdmin && <span className="text-red-500">*</span>}
             </label>
             <p className="text-xs text-secondary mb-3">
               Select a human-readable difficulty band
@@ -273,12 +550,59 @@ const GenerateQuestionModal: React.FC<GenerateQuestionModalProps> = ({
             >
               <option value="">Select difficulty...</option>
               <option value="Novice">Novice</option>
-              <option value="Beginner">Beginner</option>
-              <option value="Intermediate">Intermediate</option>
+              <option value="Developing">Developing</option>
+              <option value="Competent">Competent</option>
               <option value="Advanced">Advanced</option>
               <option value="Expert">Expert</option>
             </select>
           </div>
+
+          {/* Admin: Question Type Selection */}
+          {isAdmin && (
+            <div>
+              <label className="block text-sm font-semibold text-primary mb-2">
+                Question Type
+              </label>
+              <p className="text-xs text-secondary mb-3">
+                Select the type of question (leave blank for auto-selection)
+              </p>
+              <select
+                className="w-full rounded-md border border-border bg-white dark:bg-gray-800 px-3 py-2 text-sm text-primary focus:outline-none focus:ring-2 focus:ring-primary/40"
+                value={selectedQuestionType}
+                onChange={(e) => onSelectedQuestionTypeChange(e.target.value)}
+              >
+                <option value="">Auto-select...</option>
+                {questionTypes.map((type) => (
+                  <option key={type.value} value={type.value}>
+                    {type.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {/* Admin: Assessment Type Selection */}
+          {isAdmin && (
+            <div>
+              <label className="block text-sm font-semibold text-primary mb-2">
+                Assessment Type <span className="text-red-500">*</span>
+              </label>
+              <p className="text-xs text-secondary mb-3">
+                Choose the evaluation approach for this question
+              </p>
+              <select
+                className="w-full rounded-md border border-border bg-white dark:bg-gray-800 px-3 py-2 text-sm text-primary focus:outline-none focus:ring-2 focus:ring-primary/40"
+                value={selectedAssessmentType}
+                onChange={(e) => onSelectedAssessmentTypeChange(e.target.value)}
+              >
+                {assessmentTypes.map((type) => (
+                  <option key={type.value} value={type.value}>
+                    {type.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {/* Info Box */}
           <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
@@ -289,8 +613,15 @@ const GenerateQuestionModal: React.FC<GenerateQuestionModalProps> = ({
                 </svg>
               </div>
               <div className="text-sm text-blue-800 dark:text-blue-300">
-                <p className="font-semibold mb-1">AI-Powered Question Generation</p>
-                <p>The question will be tailored to the selected skills and context. You can select up to 5 skills.</p>
+                <p className="font-semibold mb-1">
+                  {isAdmin ? 'Admin Question Generation' : 'AI-Powered Question Generation'}
+                </p>
+                <p>
+                  {isAdmin 
+                    ? 'You have full control over all question parameters. All required fields must be provided.'
+                    : 'The question will be tailored to the selected skills and context. You can select up to 5 skills.'
+                  }
+                </p>
               </div>
             </div>
           </div>
@@ -308,7 +639,11 @@ const GenerateQuestionModal: React.FC<GenerateQuestionModalProps> = ({
           <button
             onClick={onGenerate}
             className="btn btn-primary"
-            disabled={selectedSkills.length === 0 || generating}
+            disabled={
+              selectedSkills.length === 0 || 
+              generating || 
+              (isAdmin && (!selectedGrade || !selectedExpertise))
+            }
           >
             {generating ? (
               <>
